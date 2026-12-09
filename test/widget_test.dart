@@ -1,4 +1,6 @@
 import 'package:cs310_watchlist/main.dart';
+import 'package:cs310_watchlist/models/saved_movie.dart';
+import 'package:cs310_watchlist/state/watchlist_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -112,10 +114,75 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, find.text('Remove').first);
       expect(find.text('1 saved'), findsOneWidget);
+      await tap(tester, find.text('Undo'));
+      expect(find.text('2 saved'), findsOneWidget);
+      expect(find.text('Restored to watchlist'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Remove').first);
+      expect(find.text('1 saved'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       await tap(tester, find.text('Remove'));
       expect(find.text('Your watchlist is empty'), findsOneWidget);
     });
+  }
+
+  test('Undo does not overwrite a movie that was saved again', () async {
+    final repository = MemoryWatchlistRepository();
+    final state = WatchlistState(repository, 'first-account');
+    addTearDown(state.dispose);
+    final movie = demoMovies.first;
+    await repository.add(
+      'first-account',
+      SavedMovie(movie, watched: true, rating: 4),
+    );
+    await state.load();
+    final removed = await state.removeForUndo(movie.id);
+    expect(removed, isNotNull);
+
+    await state.add(movie);
+    await state.setRating(state.entries.single, 2);
+    expect(await state.restore(removed!), isTrue);
+    expect(state.entries.single.rating, 2);
+    expect(state.entries.single.watched, isFalse);
+    final stored = await repository.load('first-account');
+    expect(stored.single.rating, 2);
+  });
+
+  testWidgets('Undo reports a failed restore and leaves the movie removed', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = _RestoreFailureRepository();
+    await repository.add('demo@example.com', SavedMovie(demoMovies.first));
+    final auth = DemoAuthService();
+    await auth.signUp('demo@example.com', 'movie123');
+    await tester.pumpWidget(
+      WatchlistApp(
+        auth: auth,
+        movies: DemoMovieService(),
+        watchlist: repository,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tap(tester, tab('Watchlist'));
+    await tap(tester, find.text('Remove'));
+    repository.failAdd = true;
+    await tap(tester, find.text('Undo'));
+    expect(find.text('Your watchlist is empty'), findsOneWidget);
+    expect(find.text('Could not restore this movie.'), findsOneWidget);
+    expect(await repository.load('demo@example.com'), isEmpty);
+  });
+}
+
+class _RestoreFailureRepository extends MemoryWatchlistRepository {
+  bool failAdd = false;
+
+  @override
+  Future<void> add(String uid, SavedMovie entry) async {
+    if (failAdd) throw StateError('Test database write failure');
+    await super.add(uid, entry);
   }
 }
