@@ -11,7 +11,9 @@ Tested toolchain: Flutter 3.47.9 and Dart 3.13.7. Start an Android emulator or c
 1. Get a TMDB **API Read Access Token** from your TMDB account settings. Create `.watchlist-config.json` in the repository folder. Put `TMDB_READ_TOKEN` and the token in that file as shown below. Keep the file local and use a development token for local runs.
 2. Run `flutter pub get` and `flutter devices`.
 3. Run `flutter run -d <device-id> --dart-define-from-file=.watchlist-config.json`, substituting your Android device ID.
-4. Use a dedicated test account. Sign up in the app to create one, or use the instructor test account supplied in the course submission.
+4. Use a dedicated test account. Sign up in the app to create one.
+
+To check sign-up, sign-in and logout alone, run `flutter run -d <device-id>` without the TMDB config file. The movie screens will report a missing token.
 
 ```json
 {
@@ -23,7 +25,7 @@ The Android Firebase client configuration for the CS310 project is in `lib/fireb
 
 ## Data flow
 
-- `lib/services/movie_service.dart` uses `http` to read TMDB. `Movie` and `MovieFilters` are typed models. `CatalogueState` shares Discover data and saves filter choices in SharedPreferences. Search and Details call the same movie service.
+- `lib/services/movie_service.dart` uses `http` to read TMDB. `Movie` and `MovieFilters` are typed models. `CatalogueState` shares Discover data and saves the current account’s filter choices in SharedPreferences. Search and Details call the same movie service.
 - `lib/services/auth_service.dart` signs up and signs in with Firebase Authentication. The session’s user ID controls which screens and local records are accessible. Logout resets the navigation and watchlist state.
 - `lib/services/watchlist_repository.dart` creates, reads, updates, and deletes a user’s saved movies through `sqflite`. Records use the Firebase user ID and TMDB movie ID. `WatchlistState` shares saves, ratings, and watched status across screens.
 - `flutter analyze` checks the Dart source. `flutter test` runs the model, service and screen tests. `flutter test -d <device-id> integration_test/screen_preview_test.dart` tests the actual SQLite database on Android with simulated authentication and movie data.
