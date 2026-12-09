@@ -137,13 +137,18 @@ void main() {
     () async {
       SharedPreferences.setMockInitialValues({});
       final source = _FakeMovieService();
-      final catalogue = CatalogueState(source);
+      final catalogue = CatalogueState(source, 'first-user');
       await catalogue.apply(
         const MovieFilters(genre: 'Sci-Fi', year: 2010, score: 8),
       );
       catalogue.dispose();
 
-      final reopened = CatalogueState(source);
+      final secondAccount = CatalogueState(source, 'second-user');
+      await secondAccount.load();
+      expect(secondAccount.filters.genre, 'All genres');
+      secondAccount.dispose();
+
+      final reopened = CatalogueState(source, 'first-user');
       final loading = reopened.load();
       expect(reopened.loading, isTrue);
       await loading;
@@ -175,7 +180,7 @@ void main() {
           ? firstResponse.future
           : secondResponse.future,
     );
-    final catalogue = CatalogueState(source);
+    final catalogue = CatalogueState(source, 'first-user');
 
     final first = catalogue.apply(const MovieFilters(genre: 'Drama'));
     final second = catalogue.apply(const MovieFilters(genre: 'Sci-Fi'));

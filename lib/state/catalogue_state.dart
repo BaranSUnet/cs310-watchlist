@@ -8,9 +8,10 @@ import '../models/movie_filters.dart';
 import '../services/movie_service.dart';
 
 class CatalogueState extends ChangeNotifier {
-  CatalogueState(this._service);
+  CatalogueState(this._service, String uid)
+    : _filterPreference = 'discover_filters.$uid';
 
-  static const _filterPreference = 'discover_filters';
+  final String _filterPreference;
 
   final MovieService _service;
   Future<void> _preferenceWrites = Future.value();
