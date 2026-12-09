@@ -58,6 +58,17 @@ void main() {
       await tap(find.byTooltip('Rate Interstellar 4 out of 5'));
       expect(find.text('Your rating: 4/5'), findsOneWidget);
 
+      await tap(find.text('Remove'));
+      expect(find.text('Your watchlist is empty'), findsOneWidget);
+      expect(await repository.load('first@test.invalid'), isEmpty);
+      await tap(find.text('Undo'));
+      expect(find.text('1 saved'), findsOneWidget);
+      expect(find.text('Your rating: 4/5'), findsOneWidget);
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isTrue,
+      );
+
       // Reopening the real file also checks that a duplicate cannot reset it.
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();

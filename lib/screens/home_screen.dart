@@ -93,6 +93,44 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _removeWithUndo(int movieId) async {
+    final watchlist = context.read<WatchlistState>();
+    final entry = await watchlist.removeForUndo(movieId);
+    if (!mounted || _signingOut) return;
+    if (entry == null) {
+      showFeedback(context, 'Could not remove this movie. Try again.');
+      return;
+    }
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Removed from watchlist'),
+          behavior: SnackBarBehavior.floating,
+          persist: false,
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              if (!mounted || _signingOut) return;
+              if (watchlist.contains(movieId)) {
+                showFeedback(context, 'Already in watchlist');
+                return;
+              }
+              final restored = await watchlist.restore(entry);
+              if (!mounted || _signingOut) return;
+              showFeedback(
+                context,
+                restored
+                    ? 'Restored to watchlist'
+                    : 'Could not restore this movie.',
+              );
+            },
+          ),
+        ),
+      );
+  }
+
   Widget _discover(CatalogueState catalogue, WatchlistState watchlist) {
     final deck = (_shuffled ?? catalogue.movies)
         .where((movie) => !_seen.contains(movie.id))
@@ -371,12 +409,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: const Text('Clear rating'),
                           ),
                         TextButton.icon(
-                          onPressed: !watchlist.canWrite
+                          onPressed: !watchlist.canWrite || _signingOut
                               ? null
-                              : () => _reportUpdate(
-                                  watchlist.remove(entry.movie.id),
-                                  'Removed from watchlist',
-                                ),
+                              : () => _removeWithUndo(entry.movie.id),
                           icon: const Icon(Icons.delete_outline),
                           label: const Text('Remove'),
                         ),

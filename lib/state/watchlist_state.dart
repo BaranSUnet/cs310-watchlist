@@ -16,7 +16,7 @@ class WatchlistState extends ChangeNotifier {
   String? error;
 
   List<SavedMovie> get entries => List.unmodifiable(_entries);
-  bool get canWrite => !loading && !saving && error == null;
+  bool get canWrite => !_disposed && !loading && !saving && error == null;
   bool contains(int movieId) =>
       _entries.any((entry) => entry.movie.id == movieId);
 
@@ -34,9 +34,12 @@ class WatchlistState extends ChangeNotifier {
     }
   }
 
-  Future<bool> add(Movie movie) async {
-    if (contains(movie.id)) return true;
-    final entry = SavedMovie(movie);
+  Future<bool> add(Movie movie) => _insert(SavedMovie(movie));
+
+  Future<bool> restore(SavedMovie entry) => _insert(entry);
+
+  Future<bool> _insert(SavedMovie entry) async {
+    if (contains(entry.movie.id)) return true;
     return _write(() async {
       await _repository.add(_uid, entry);
       _entries.insert(0, entry);
@@ -62,6 +65,14 @@ class WatchlistState extends ChangeNotifier {
     await _repository.remove(_uid, movieId);
     _entries.removeWhere((entry) => entry.movie.id == movieId);
   });
+
+  Future<SavedMovie?> removeForUndo(int movieId) async {
+    final entry = _entries
+        .where((item) => item.movie.id == movieId)
+        .firstOrNull;
+    if (entry == null || !await remove(movieId)) return null;
+    return entry;
+  }
 
   Future<bool> _write(Future<void> Function() action) async {
     if (!canWrite) return false;
