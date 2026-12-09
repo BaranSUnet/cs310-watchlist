@@ -80,7 +80,7 @@ class _WatchlistAppState extends State<WatchlistApp> {
                 WatchlistState(widget.watchlist, account.uid)..load(),
           ),
           ChangeNotifierProvider(
-            create: (_) => CatalogueState(widget.movies)..load(),
+            create: (_) => CatalogueState(widget.movies, account.uid)..load(),
           ),
         ],
         child: _app(HomeScreen(auth: widget.auth, movies: widget.movies)),
