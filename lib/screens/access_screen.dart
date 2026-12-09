@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import '../widgets.dart';
-import 'home_screen.dart';
+import '../services/auth_service.dart';
 
 class AccessScreen extends StatefulWidget {
-  const AccessScreen({super.key, this.signUp = false});
-  final bool signUp;
+  const AccessScreen({super.key, required this.auth});
+
+  final AuthService auth;
 
   @override
   State<AccessScreen> createState() => _AccessScreenState();
@@ -14,41 +15,61 @@ class AccessScreen extends StatefulWidget {
 
 class _AccessScreenState extends State<AccessScreen> {
   final _form = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _signUp = false;
+  bool _submitting = false;
+  String? _error;
 
   Future<void> _continue() async {
-    if (!_form.currentState!.validate()) return;
+    if (_submitting || !_form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    final proceed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Preview ready'),
-        content: const Text('Continue to explore Watchlist.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || proceed != true) return;
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const HomeScreen()),
-      (_) => false,
-    );
+    setState(() {
+      _error = null;
+      _submitting = true;
+    });
+    try {
+      final email = _email.text.trim();
+      if (_signUp) {
+        await widget.auth.signUp(email, _password.text);
+      } else {
+        await widget.auth.login(email, _password.text);
+      }
+    } on AuthFailure catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not sign in. Try again.');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  void _toggleAccountMode() {
+    _password.clear();
+    setState(() {
+      _signUp = !_signUp;
+      _error = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final signUp = widget.signUp;
+    final signUp = _signUp;
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: Text(signUp ? 'Sign up' : 'Watchlist')),
+      appBar: AppBar(
+        title: Text(signUp ? 'Sign up' : 'Watchlist'),
+        leading: signUp
+            ? BackButton(onPressed: _submitting ? () {} : _toggleAccountMode)
+            : null,
+      ),
       body: ScreenBody(
         children: [
           const SizedBox(height: gap),
@@ -75,6 +96,8 @@ class _AccessScreenState extends State<AccessScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextFormField(
+                  controller: _email,
+                  enabled: !_submitting,
                   decoration: const InputDecoration(labelText: 'Email'),
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
@@ -90,9 +113,11 @@ class _AccessScreenState extends State<AccessScreen> {
                 ),
                 const SizedBox(height: gap),
                 TextFormField(
-                  decoration: const InputDecoration(
+                  controller: _password,
+                  enabled: !_submitting,
+                  decoration: InputDecoration(
                     labelText: 'Password',
-                    helperText: 'At least 6 characters',
+                    helperText: signUp ? 'At least 6 characters' : null,
                   ),
                   obscureText: true,
                   onFieldSubmitted: (_) => _continue(),
@@ -100,39 +125,33 @@ class _AccessScreenState extends State<AccessScreen> {
                     if (value == null || value.trim().isEmpty) {
                       return 'Password is required';
                     }
-                    if (value.length < 6) return 'Use at least 6 characters';
+                    if (signUp && value.length < 6) {
+                      return 'Use at least 6 characters';
+                    }
                     return null;
                   },
                 ),
                 const SizedBox(height: 20),
+                if (_submitting) const LinearProgressIndicator(),
+                if (_error case final message?)
+                  Text(
+                    message,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                 FilledButton(
-                  onPressed: _continue,
+                  onPressed: _submitting ? null : _continue,
                   child: Text(signUp ? 'Create account' : 'Log in'),
                 ),
                 TextButton(
-                  onPressed: () {
-                    if (signUp) {
-                      Navigator.pop(context);
-                    } else {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const AccessScreen(signUp: true),
-                        ),
-                      );
-                    }
-                  },
+                  onPressed: _submitting ? null : _toggleAccountMode,
                   child: Text(
                     signUp ? 'Already registered? Log in' : 'New here? Sign up',
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: gap),
-          const Text(
-            'Demo form. Use sample credentials.',
-            style: TextStyle(color: muted),
           ),
         ],
       ),

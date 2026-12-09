@@ -1,27 +1,32 @@
 import 'package:cs310_watchlist/main.dart';
-import 'package:cs310_watchlist/movie.dart';
-import 'package:cs310_watchlist/widgets.dart';
-import 'package:flutter/foundation.dart';
+import 'package:cs310_watchlist/models/saved_movie.dart';
+import 'package:cs310_watchlist/services/watchlist_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path/path.dart' as path;
+import 'package:sqflite/sqflite.dart';
+
+import '../test/support/demo_services.dart';
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('captures the six screens from a real app session', (
+  testWidgets('the real SQLite watchlist survives reopen and is per account', (
     tester,
   ) async {
-    await tester.pumpWidget(const WatchlistApp());
-    await tester.pumpAndSettle();
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      await binding.convertFlutterSurfaceToImage();
-      await tester.pumpAndSettle();
-    }
+    final dbName =
+        'step3_integration_${DateTime.now().microsecondsSinceEpoch}.db';
+    final dbPath = path.join(await getDatabasesPath(), dbName);
+    final auth = DemoAuthService();
+    final movieService = DemoMovieService();
+    var repository = SqliteWatchlistRepository(databaseName: dbName);
 
-    Future<void> capture(String file) async {
+    Future<void> launch() async {
+      await tester.pumpWidget(
+        WatchlistApp(auth: auth, movies: movieService, watchlist: repository),
+      );
       await tester.pumpAndSettle();
-      await binding.takeScreenshot(file);
     }
 
     Future<void> tap(Finder finder) async {
@@ -30,46 +35,68 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Future<void> fill(String address) async {
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), address);
+      await tester.enterText(fields.at(1), 'test-only');
+    }
+
     Finder tab(String title) => find.descendant(
       of: find.byType(NavigationBar),
       matching: find.text(title),
     );
 
-    await capture('01 Login');
-    await tap(find.text('New here? Sign up'));
-    await capture('02 Sign up');
+    try {
+      await launch();
+      await tap(find.text('New here? Sign up'));
+      await fill('first@test.invalid');
+      await tap(find.text('Create account'));
+      await tap(find.text('Save'));
+      await tap(tab('Watchlist'));
+      expect(find.text('1 saved'), findsOneWidget);
+      await tap(find.text('Watched'));
+      await tap(find.byTooltip('Rate Interstellar 4 out of 5'));
+      expect(find.text('Your rating: 4/5'), findsOneWidget);
 
-    final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), 'demo@example.com');
-    await tester.enterText(fields.at(1), 'movie123');
-    await tap(find.text('Create account'));
-    await capture('07 Form confirmation');
-    await tap(find.text('Continue'));
+      // Reopening the real file also checks that a duplicate cannot reset it.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      final original = await openDatabase(dbPath);
+      await original.close();
+      repository = SqliteWatchlistRepository(databaseName: dbName);
+      await repository.add('first@test.invalid', SavedMovie(demoMovies[0]));
+      await launch();
+      await tap(tab('Watchlist'));
+      expect(find.text('1 saved'), findsOneWidget);
+      expect(find.text('Your rating: 4/5'), findsOneWidget);
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isTrue,
+      );
 
-    final cardContext = tester.element(find.byType(Dismissible));
-    await precacheImage(
-      NetworkImage(sampleMovies.first.posterUrl),
-      cardContext,
-    );
-    await capture('03 Discover');
-    await tap(find.text('Filters'));
-    await capture('08 Filters');
-    await tap(find.text('Cancel'));
-    await tap(find.text('Save'));
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-    await tap(tab('Search'));
-    await tester.enterText(find.byType(TextField), 'Interstellar');
-    await tap(find.widgetWithText(FilledButton, 'Search'));
-    await capture('04 Search');
-    await tap(find.widgetWithText(MovieRow, 'Interstellar'));
-    await capture('05 Movie details');
-    await tap(find.byTooltip('Back'));
-    await tap(tab('Watchlist'));
-    await tap(find.text('Watched'));
-    await tap(find.byTooltip('Rate Interstellar 4 out of 5'));
-    await capture('06 Watchlist');
-    expect(find.text('Your rating: 4/5'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+      await tap(find.byTooltip('Log out'));
+      expect(find.text('Log in'), findsOneWidget);
+      expect(
+        Navigator.of(tester.element(find.text('Log in'))).canPop(),
+        isFalse,
+      );
+      await tap(find.text('New here? Sign up'));
+      await fill('second@test.invalid');
+      await tap(find.text('Create account'));
+      await tap(tab('Watchlist'));
+      expect(find.text('Your watchlist is empty'), findsOneWidget);
+      await tap(find.byTooltip('Log out'));
+      await fill('first@test.invalid');
+      await tap(find.text('Log in'));
+      await tap(tab('Watchlist'));
+      await tap(find.text('Remove'));
+      expect(find.text('Your watchlist is empty'), findsOneWidget);
+      expect(await repository.load('first@test.invalid'), isEmpty);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      await deleteDatabase(dbPath);
+    }
   });
 }

@@ -1,45 +1,31 @@
 # Watchlist
 
-CS310 Mobile Application Development · Group 15 · Step 2.2 review
+CS310 Mobile Application Development · Group 15
 
-Watchlist is a Flutter app for browsing movies and keeping a personal watchlist. This review implements the six Step 2.1 screens with sample movies. Login and signup demonstrate validation and navigation. Watchlist changes are kept in memory during the session.
+Watchlist is an Android Flutter app for discovering movies and saving them for later. Swipe right to save, swipe left to skip, or use the matching buttons. Discover filters by genre, release year and TMDB score. Search looks up a movie title, and Movie Details fetches the selected movie’s full description. Watchlist shows the saved movies for the current account, with watched status and personal stars.
 
-## Run locally
+## Run on Android
 
-Tested with Flutter 3.47.9 and Dart 3.13.7. Start an Android emulator or an iOS simulator and run:
+Tested toolchain: Flutter 3.47.9 and Dart 3.13.7. Start an Android emulator or connect an Android device with USB debugging enabled.
 
-```sh
-flutter pub get
-flutter devices
-flutter run -d <device-id>
+1. Get a TMDB **API Read Access Token** from your TMDB account settings. Create `.watchlist-config.json` in the repository folder. Put `TMDB_READ_TOKEN` and the token in that file as shown below. Keep the file local and use a development token for local runs.
+2. Run `flutter pub get` and `flutter devices`.
+3. Run `flutter run -d <device-id> --dart-define-from-file=.watchlist-config.json`, substituting your Android device ID.
+4. Use a dedicated test account. Sign up in the app to create one, or use the instructor test account supplied in the course submission.
+
+```json
+{
+  "TMDB_READ_TOKEN": "YOUR_OWN_API_READ_ACCESS_TOKEN"
+}
 ```
 
-Use `demo@example.com` and `movie123` in the preview form. Tap **Continue** in the dialog. Film posters load over HTTPS and have a bundled fallback.
+The Android Firebase client configuration for the CS310 project is in `lib/firebase_config.dart`. A separate Firebase project would need its own Android registration for `edu.sabanci.cs310.cs310_watchlist` and Email/Password enabled under Authentication. Do not put TMDB tokens, Firebase admin keys or account passwords in GitHub. `--dart-define` keeps the token out of source control, but a compiled app can contain it. Do not distribute a build made with a personal token.
 
-```sh
-flutter analyze
-flutter test
-```
+## Data flow
 
-## Walk through the app
+- `lib/services/movie_service.dart` uses `http` to read TMDB. `Movie` and `MovieFilters` are typed models. `CatalogueState` shares Discover data and saves filter choices in SharedPreferences. Search and Details call the same movie service.
+- `lib/services/auth_service.dart` signs up and signs in with Firebase Authentication. The session’s user ID controls which screens and local records are accessible. Logout resets the navigation and watchlist state.
+- `lib/services/watchlist_repository.dart` creates, reads, updates, and deletes a user’s saved movies through `sqflite`. Records use the Firebase user ID and TMDB movie ID. `WatchlistState` shares saves, ratings, and watched status across screens.
+- `flutter analyze` checks the Dart source. `flutter test` runs the model, service and screen tests. `flutter test -d <device-id> integration_test/screen_preview_test.dart` tests the actual SQLite database on Android with simulated authentication and movie data.
 
-1. Try an empty login, then enter a valid-looking email and password. **Sign up** leads to the second form.
-2. On **Discover**, choose a filter or shuffle the remaining movies. Swipe right or tap **Save**. Swipe left or tap **Skip**.
-3. Search for a title. Open a result, then return to your search.
-4. On **Watchlist**, mark a movie watched, give it stars, clear the rating, or remove the saved card.
-
-The catalogue is in `lib/movie.dart`. The access form uses Flutter's `Form` and standard validators. The tabs share a watchlist in `HomeScreen`, which calls `setState` when the list changes. `Dismissible` handles gestures and calls the same function as the Skip and Save buttons. `lib/theme.dart` contains the shared colours, typography and spacing.
-
-The review uses the blue, white and pink [Step 2.1 wireframes](https://www.figma.com/design/Z5BcaVANKpbIeOm2TuV1kV/CS310-Group-15---Watchlist-wireframes?node-id=3-508). Real authentication and persistence are later steps. Reminders are deferred.
-
-## Credits
-
-- Movie posters are hosted by [TMDB](https://www.themoviedb.org). Scores and descriptions are sample fixtures. This product uses the TMDB API but is not endorsed or certified by TMDB.
-- The TMDB logo by Travis Bell is [from Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Tmdb.new.logo.svg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It was converted to PNG.
-- [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans) is licensed under the [SIL Open Font License](assets/fonts/OFL.txt).
-
-## Team
-
-Baran Aksoy · Adar Doğru · Ozan Barış Turgut
-
-The team will record each member's actual implementation and commits in the Step 2.2 report. This review does not assign credit for work.
+This product uses the TMDB API but is not endorsed or certified by TMDB.
