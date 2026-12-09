@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../movie.dart';
+import '../models/movie.dart';
+import '../services/movie_service.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, required this.onOpen});
+  const SearchScreen({super.key, required this.service, required this.onOpen});
+
+  final MovieService service;
   final ValueChanged<Movie> onOpen;
 
   @override
@@ -14,8 +17,12 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final _input = TextEditingController();
+  List<Movie> _results = const [];
   String? _query;
-  String? _error;
+  String? _failure;
+  bool _blank = false;
+  bool _loading = false;
+  int _requestId = 0;
 
   @override
   void dispose() {
@@ -23,26 +30,47 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  void _search() {
-    final value = _input.text.trim();
+  Future<void> _search(String value) async {
+    final query = value.trim();
+    final request = ++_requestId;
     setState(() {
-      _error = value.isEmpty ? 'Enter a movie title.' : null;
-      _query = value.isEmpty ? null : value;
+      _blank = query.isEmpty;
+      _failure = null;
+      _query = _blank ? null : query;
+      _results = const [];
+      _loading = !_blank;
     });
     FocusScope.of(context).unfocus();
+    if (_blank) return;
+
+    try {
+      final results = await widget.service.search(query);
+      if (!_isCurrent(request)) return;
+      setState(() {
+        _results = results;
+        _loading = false;
+      });
+    } on MovieServiceException catch (error) {
+      _showFailure(request, error.message);
+    } catch (_) {
+      _showFailure(request, 'Could not search for movies. Try again.');
+    }
   }
+
+  void _showFailure(int request, String message) {
+    if (!_isCurrent(request)) return;
+    setState(() {
+      _failure = message;
+      _loading = false;
+    });
+  }
+
+  bool _isCurrent(int request) => mounted && request == _requestId;
 
   @override
   Widget build(BuildContext context) {
     final query = _query;
-    final results = query == null
-        ? <Movie>[]
-        : sampleMovies
-              .where(
-                (movie) =>
-                    movie.title.toLowerCase().contains(query.toLowerCase()),
-              )
-              .toList();
+    final failure = _failure;
     return ScreenBody(
       children: [
         Text(
@@ -56,17 +84,36 @@ class _SearchScreenState extends State<SearchScreen> {
           decoration: InputDecoration(
             labelText: 'Movie title',
             prefixIcon: const Icon(Icons.search),
-            errorText: _error,
+            errorText: _blank ? 'Enter a movie title.' : null,
           ),
-          onSubmitted: (_) => _search(),
+          onSubmitted: _search,
         ),
         const SizedBox(height: gap),
-        FilledButton(onPressed: _search, child: const Text('Search')),
+        FilledButton(
+          onPressed: () => _search(_input.text),
+          child: const Text('Search'),
+        ),
         const SizedBox(height: 20),
         if (query == null) ...[
-          if (_error == null)
+          if (!_blank)
             const Text('Enter a movie title.', style: TextStyle(color: muted)),
-        ] else if (results.isEmpty)
+        ] else if (_loading)
+          const Center(
+            child: CircularProgressIndicator(
+              semanticsLabel: 'Searching for movies',
+            ),
+          )
+        else if (failure != null)
+          EmptyCard(
+            icon: Icons.error_outline,
+            title: 'Search unavailable',
+            message: failure,
+            action: TextButton(
+              onPressed: () => _search(query),
+              child: const Text('Retry'),
+            ),
+          )
+        else if (_results.isEmpty)
           const EmptyCard(
             icon: Icons.search_off,
             title: 'No movies found',
@@ -78,7 +125,7 @@ class _SearchScreenState extends State<SearchScreen> {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: gap),
-          for (final movie in results) ...[
+          for (final movie in _results) ...[
             Card(
               child: MovieRow(movie: movie, onOpen: () => widget.onOpen(movie)),
             ),

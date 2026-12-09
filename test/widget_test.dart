@@ -1,6 +1,9 @@
 import 'package:cs310_watchlist/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/demo_services.dart';
 
 void main() {
   Future<void> tap(WidgetTester tester, Finder finder) async {
@@ -27,7 +30,15 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(const WatchlistApp());
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(
+        WatchlistApp(
+          auth: DemoAuthService(),
+          movies: DemoMovieService(),
+          watchlist: MemoryWatchlistRepository(),
+        ),
+      );
+      await tester.pumpAndSettle();
       await tap(tester, find.text('Log in'));
       expect(find.text('Email is required'), findsOneWidget);
       expect(find.text('Password is required'), findsOneWidget);
@@ -36,13 +47,14 @@ void main() {
       expect(find.text('Create an account'), findsOneWidget);
       await fillAccess(tester);
       await tap(tester, find.text('Create account'));
-      expect(find.text('Preview ready'), findsOneWidget);
-      await tap(tester, find.text('Cancel'));
-      expect(find.text('Create an account'), findsOneWidget);
-      await tap(tester, find.text('Already registered? Log in'));
+      expect(find.byType(NavigationBar), findsOneWidget);
+      await tap(tester, find.byTooltip('Log out'));
+      await fillAccess(tester);
+      await tester.enterText(find.byType(TextFormField).at(1), 'incorrect');
+      await tap(tester, find.text('Log in'));
+      expect(find.text('Check your email and password.'), findsOneWidget);
       await fillAccess(tester);
       await tap(tester, find.text('Log in'));
-      await tap(tester, find.text('Continue'));
 
       await tap(tester, find.text('Filters'));
       await tester.enterText(find.byType(TextFormField).last, 'abc');
@@ -96,6 +108,8 @@ void main() {
       expect(find.text('Results for “InTeR”'), findsOneWidget);
       await tap(tester, tab('Watchlist'));
       expect(find.text('2 saved'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tap(tester, find.text('Remove').first);
       expect(find.text('1 saved'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));

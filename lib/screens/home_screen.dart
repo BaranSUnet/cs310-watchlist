@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../movie.dart';
+import '../models/movie.dart';
+import '../models/movie_filters.dart';
+import '../services/auth_service.dart';
+import '../services/movie_service.dart';
+import '../state/catalogue_state.dart';
+import '../state/watchlist_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'detail_screen.dart';
@@ -8,7 +14,10 @@ import 'filter_dialog.dart';
 import 'search_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, required this.auth, required this.movies});
+
+  final AuthService auth;
+  final MovieService movies;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -16,70 +25,79 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
-  MovieFilters _filters = const MovieFilters();
-  List<Movie> _deck = [...sampleMovies];
-  final List<SavedMovie> _saved = [];
+  final Set<int> _seen = {};
+  List<Movie>? _shuffled;
+  bool _signingOut = false;
 
-  bool _isSaved(Movie movie) =>
-      _saved.any((entry) => entry.movie.id == movie.id);
+  void _advance(Movie movie) => setState(() => _seen.add(movie.id));
 
-  void _add(Movie movie) {
-    if (!_isSaved(movie)) _saved.add(SavedMovie(movie));
+  Future<bool> _save(Movie movie) async {
+    final watchlist = context.read<WatchlistState>();
+    final alreadySaved = watchlist.contains(movie.id);
+    final saved = await watchlist.add(movie);
+    if (!mounted) return false;
+    showFeedback(
+      context,
+      !saved
+          ? 'Could not save this movie. Try again.'
+          : alreadySaved
+          ? 'Already in watchlist'
+          : 'Added to watchlist',
+    );
+    return saved;
   }
 
-  void _remove(Movie movie) =>
-      _saved.removeWhere((entry) => entry.movie.id == movie.id);
+  void _resetDeck() => setState(() {
+    _seen.clear();
+    _shuffled = null;
+  });
 
-  void _advance(Movie movie, {required bool save}) {
-    if (_deck.isEmpty || _deck.first.id != movie.id) return;
-    final added = save && !_isSaved(movie);
-    setState(() {
-      if (save) _add(movie);
-      _deck.removeAt(0);
-    });
-    if (save) {
+  Future<void> _openFilters() async {
+    final catalogue = context.read<CatalogueState>();
+    final draft = await showDialog<MovieFilters>(
+      context: context,
+      builder: (_) => FilterDialog(filters: catalogue.filters),
+    );
+    if (!mounted || draft == null) return;
+    _resetDeck();
+    await catalogue.apply(draft);
+  }
+
+  void _openMovie(Movie movie) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => DetailScreen(movieId: movie.id, service: widget.movies),
+    ),
+  );
+
+  Future<void> _logout() async {
+    setState(() => _signingOut = true);
+    try {
+      await widget.auth.logout();
+    } on AuthFailure catch (error) {
+      if (mounted) showFeedback(context, error.message);
+    } catch (_) {
+      if (mounted) showFeedback(context, 'Could not log out. Try again.');
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
+  }
+
+  Future<void> _reportUpdate(Future<bool> operation, String success) async {
+    final updated = await operation;
+    if (mounted) {
       showFeedback(
         context,
-        added ? 'Added to watchlist' : 'Already in watchlist',
+        updated ? success : 'Could not update your watchlist. Try again.',
       );
     }
   }
 
-  void _apply(MovieFilters filters) => setState(() {
-    _filters = filters;
-    _deck = sampleMovies.where(filters.matches).toList();
-  });
-
-  Future<void> _openFilters() async {
-    final draft = await showDialog<MovieFilters>(
-      context: context,
-      builder: (_) => FilterDialog(filters: _filters),
-    );
-    if (!mounted || draft == null) return;
-    _apply(draft);
-  }
-
-  void _openMovie(Movie movie) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => DetailScreen(
-          movie: movie,
-          saved: _isSaved(movie),
-          onToggle: () => setState(() {
-            if (_isSaved(movie)) {
-              _remove(movie);
-            } else {
-              _add(movie);
-            }
-          }),
-        ),
-      ),
-    );
-  }
-
-  Widget _discover() {
-    final movie = _deck.firstOrNull;
+  Widget _discover(CatalogueState catalogue, WatchlistState watchlist) {
+    final deck = (_shuffled ?? catalogue.movies)
+        .where((movie) => !_seen.contains(movie.id))
+        .toList();
+    final movie = deck.firstOrNull;
     return ScreenBody(
       children: [
         Text(
@@ -96,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: _openFilters,
+                onPressed: catalogue.loading ? null : _openFilters,
                 icon: const Icon(Icons.tune),
                 label: const Text('Filters'),
               ),
@@ -104,10 +122,10 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: _deck.length < 2
+                onPressed: catalogue.loading || deck.length < 2
                     ? null
                     : () {
-                        setState(_deck.shuffle);
+                        setState(() => _shuffled = deck..shuffle());
                         showFeedback(context, 'Remaining movies shuffled');
                       },
                 icon: const Icon(Icons.shuffle),
@@ -118,17 +136,37 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          _filters.summary,
+          catalogue.filters.summary,
           style: const TextStyle(color: muted, fontSize: 12),
         ),
         const SizedBox(height: gap),
-        if (movie == null)
+        if (catalogue.settingsWarning case final warning?)
+          Text(
+            warning,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        if (catalogue.loading)
+          const Center(child: CircularProgressIndicator())
+        else if (catalogue.error case final error?)
+          EmptyCard(
+            icon: Icons.cloud_off_outlined,
+            title: 'Could not load movies',
+            message: error,
+            action: TextButton(
+              onPressed: catalogue.load,
+              child: const Text('Retry'),
+            ),
+          )
+        else if (movie == null)
           EmptyCard(
             icon: Icons.movie_filter_outlined,
             title: 'No more matching movies',
             message: 'Change your filters or reset the list.',
             action: TextButton(
-              onPressed: () => _apply(const MovieFilters()),
+              onPressed: () {
+                _resetDeck();
+                catalogue.apply(const MovieFilters());
+              },
               child: const Text('Reset filters'),
             ),
           )
@@ -147,8 +185,10 @@ class _HomeScreenState extends State<HomeScreen> {
               Icons.close,
               Alignment.centerRight,
             ),
-            onDismissed: (direction) =>
-                _advance(movie, save: direction == DismissDirection.startToEnd),
+            confirmDismiss: (direction) async =>
+                direction == DismissDirection.endToStart ||
+                (watchlist.canWrite && await _save(movie)),
+            onDismissed: (_) => _advance(movie),
             child: Card(
               child: Padding(
                 padding: const EdgeInsets.all(gap),
@@ -168,7 +208,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          '${movie.year} · ${movie.genre}',
+                          movie.year == 0
+                              ? movie.genre
+                              : '${movie.year} · ${movie.genre}',
                           style: const TextStyle(color: muted),
                         ),
                         ScoreBadge(movie: movie),
@@ -192,7 +234,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => _advance(movie, save: false),
+                  onPressed: () => _advance(movie),
                   icon: const Icon(Icons.arrow_back),
                   label: const Text('Skip'),
                 ),
@@ -200,7 +242,11 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: gap),
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: () => _advance(movie, save: true),
+                  onPressed: !watchlist.canWrite
+                      ? null
+                      : () async {
+                          if (await _save(movie) && mounted) _advance(movie);
+                        },
                   icon: const Icon(Icons.bookmark_add_outlined),
                   label: const Text('Save'),
                 ),
@@ -226,13 +272,29 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
-  Widget _watchlist() => ScreenBody(
+  Widget _watchlist(WatchlistState watchlist) => ScreenBody(
     children: [
       Text('Your watchlist', style: Theme.of(context).textTheme.headlineMedium),
       const SizedBox(height: 8),
-      Text('${_saved.length} saved', style: const TextStyle(color: muted)),
+      if (!watchlist.loading && watchlist.error == null)
+        Text(
+          '${watchlist.entries.length} saved',
+          style: const TextStyle(color: muted),
+        ),
       const SizedBox(height: 16),
-      if (_saved.isEmpty)
+      if (watchlist.loading)
+        const Center(child: CircularProgressIndicator())
+      else if (watchlist.error case final error?)
+        EmptyCard(
+          icon: Icons.warning_amber_outlined,
+          title: 'Watchlist unavailable',
+          message: error,
+          action: TextButton(
+            onPressed: watchlist.load,
+            child: const Text('Retry'),
+          ),
+        )
+      else if (watchlist.entries.isEmpty)
         EmptyCard(
           icon: Icons.bookmark_border,
           title: 'Your watchlist is empty',
@@ -242,7 +304,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: const Text('Browse movies'),
           ),
         ),
-      for (final entry in _saved) ...[
+      for (final entry in watchlist.entries) ...[
         Card(
           key: ValueKey('saved-${entry.movie.id}'),
           child: Column(
@@ -256,8 +318,12 @@ class _HomeScreenState extends State<HomeScreen> {
               CheckboxListTile(
                 title: const Text('Watched'),
                 value: entry.watched,
-                onChanged: (value) =>
-                    setState(() => entry.watched = value ?? false),
+                onChanged: !watchlist.canWrite
+                    ? null
+                    : (value) => _reportUpdate(
+                        watchlist.setWatched(entry, value ?? false),
+                        'Watch status updated',
+                      ),
                 controlAffinity: ListTileControlAffinity.leading,
               ),
               Padding(
@@ -275,8 +341,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         for (int star = 1; star <= 5; star++)
                           IconButton(
                             tooltip: 'Rate ${entry.movie.title} $star out of 5',
-                            onPressed: () =>
-                                setState(() => entry.rating = star),
+                            onPressed: !watchlist.canWrite
+                                ? null
+                                : () => _reportUpdate(
+                                    watchlist.setRating(entry, star),
+                                    'Rating saved',
+                                  ),
                             icon: Icon(
                               star <= (entry.rating ?? 0)
                                   ? Icons.star
@@ -292,15 +362,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         if (entry.rating != null)
                           TextButton(
-                            onPressed: () =>
-                                setState(() => entry.rating = null),
+                            onPressed: !watchlist.canWrite
+                                ? null
+                                : () => _reportUpdate(
+                                    watchlist.setRating(entry, null),
+                                    'Rating cleared',
+                                  ),
                             child: const Text('Clear rating'),
                           ),
                         TextButton.icon(
-                          onPressed: () {
-                            setState(() => _remove(entry.movie));
-                            showFeedback(context, 'Removed from watchlist');
-                          },
+                          onPressed: !watchlist.canWrite
+                              ? null
+                              : () => _reportUpdate(
+                                  watchlist.remove(entry.movie.id),
+                                  'Removed from watchlist',
+                                ),
                           icon: const Icon(Icons.delete_outline),
                           label: const Text('Remove'),
                         ),
@@ -318,67 +394,72 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(const ['Discover', 'Search', 'Watchlist'][_tab]),
-      actions: [
-        IconButton(
-          tooltip: 'Credits',
-          icon: const Icon(Icons.info_outline),
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Credits'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Image.asset('assets/images/tmdb.png', width: 85),
-                  const SizedBox(height: gap),
-                  const Text(
-                    'Movie posters from The Movie Database. This product uses the TMDB API but is not endorsed or certified by TMDB.',
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Movie details and scores in this version are sample data.',
+  Widget build(BuildContext context) {
+    final catalogue = context.watch<CatalogueState>();
+    final watchlist = context.watch<WatchlistState>();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(const ['Discover', 'Search', 'Watchlist'][_tab]),
+        actions: [
+          IconButton(
+            tooltip: 'Credits',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Credits'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Image.asset('assets/images/tmdb.png', width: 85),
+                    const SizedBox(height: gap),
+                    const Text(
+                      'Movie posters from The Movie Database. This product uses the TMDB API but is not endorsed or certified by TMDB.',
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Close'),
                   ),
                 ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ],
             ),
           ),
-        ),
-      ],
-    ),
-    body: IndexedStack(
-      index: _tab,
-      children: [
-        _discover(),
-        SearchScreen(onOpen: _openMovie),
-        _watchlist(),
-      ],
-    ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _tab,
-      onDestinationSelected: (index) => setState(() => _tab = index),
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.explore_outlined),
-          selectedIcon: Icon(Icons.explore),
-          label: 'Discover',
-        ),
-        NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
-        NavigationDestination(
-          icon: Icon(Icons.bookmark_outline),
-          selectedIcon: Icon(Icons.bookmark),
-          label: 'Watchlist',
-        ),
-      ],
-    ),
-  );
+          IconButton(
+            tooltip: 'Log out',
+            icon: const Icon(Icons.logout),
+            onPressed: _signingOut ? null : _logout,
+          ),
+        ],
+      ),
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          _discover(catalogue, watchlist),
+          SearchScreen(onOpen: _openMovie, service: widget.movies),
+          _watchlist(watchlist),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (index) => setState(() => _tab = index),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.explore_outlined),
+            selectedIcon: Icon(Icons.explore),
+            label: 'Discover',
+          ),
+          NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
+          NavigationDestination(
+            icon: Icon(Icons.bookmark_outline),
+            selectedIcon: Icon(Icons.bookmark),
+            label: 'Watchlist',
+          ),
+        ],
+      ),
+    );
+  }
 }
