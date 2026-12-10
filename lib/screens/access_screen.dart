@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme.dart';
 import '../widgets.dart';
@@ -14,12 +15,63 @@ class AccessScreen extends StatefulWidget {
 }
 
 class _AccessScreenState extends State<AccessScreen> {
+  static const _rememberEmailKey = 'rememberEmail';
+
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _signUp = false;
   bool _submitting = false;
+  bool _isPasswordHidden = true;
+  bool _rememberEmail = false;
+  bool _emailEdited = false;
+  bool _rememberEmailChanged = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreRememberedEmail();
+  }
+
+  Future<void> _restoreRememberedEmail() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_rememberEmailKey);
+      if (!mounted ||
+          _emailEdited ||
+          _rememberEmailChanged ||
+          _submitting ||
+          saved == null ||
+          saved.isEmpty) {
+        return;
+      }
+      _email.text = saved;
+      setState(() => _rememberEmail = true);
+    } catch (_) {
+      // The account form still works if preferences are unavailable.
+    }
+  }
+
+  Future<void> _saveRememberedEmail(String? email) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (email == null) {
+        await prefs.remove(_rememberEmailKey);
+      } else {
+        await prefs.setString(_rememberEmailKey, email);
+      }
+    } catch (_) {
+      // Saving an optional preference does not affect authentication.
+    }
+  }
+
+  void _setRememberEmail(bool? value) {
+    final remember = value ?? false;
+    _rememberEmailChanged = true;
+    setState(() => _rememberEmail = remember);
+    if (!remember) _saveRememberedEmail(null);
+  }
 
   Future<void> _continue() async {
     if (_submitting || !_form.currentState!.validate()) return;
@@ -28,13 +80,15 @@ class _AccessScreenState extends State<AccessScreen> {
       _error = null;
       _submitting = true;
     });
+    final email = _email.text.trim();
+    final rememberEmail = _rememberEmail;
     try {
-      final email = _email.text.trim();
       if (_signUp) {
         await widget.auth.signUp(email, _password.text);
       } else {
         await widget.auth.login(email, _password.text);
       }
+      await _saveRememberedEmail(rememberEmail ? email : null);
     } on AuthFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
@@ -48,6 +102,7 @@ class _AccessScreenState extends State<AccessScreen> {
     _password.clear();
     setState(() {
       _signUp = !_signUp;
+      _isPasswordHidden = true;
       _error = null;
     });
   }
@@ -101,6 +156,7 @@ class _AccessScreenState extends State<AccessScreen> {
                   decoration: const InputDecoration(labelText: 'Email'),
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
+                  onChanged: (_) => _emailEdited = true,
                   validator: (value) {
                     final email = value?.trim() ?? '';
                     if (email.isEmpty) return 'Email is required';
@@ -115,11 +171,28 @@ class _AccessScreenState extends State<AccessScreen> {
                 TextFormField(
                   controller: _password,
                   enabled: !_submitting,
+                  obscureText: _isPasswordHidden,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   decoration: InputDecoration(
                     labelText: 'Password',
                     helperText: signUp ? 'At least 6 characters' : null,
+                    suffixIcon: IconButton(
+                      tooltip: _isPasswordHidden
+                          ? 'Show password'
+                          : 'Hide password',
+                      icon: Icon(
+                        _isPasswordHidden
+                            ? Icons.visibility_off
+                            : Icons.visibility,
+                      ),
+                      onPressed: _submitting
+                          ? null
+                          : () => setState(
+                              () => _isPasswordHidden = !_isPasswordHidden,
+                            ),
+                    ),
                   ),
-                  obscureText: true,
                   onFieldSubmitted: (_) => _continue(),
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
@@ -131,7 +204,14 @@ class _AccessScreenState extends State<AccessScreen> {
                     return null;
                   },
                 ),
-                const SizedBox(height: 20),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Remember email'),
+                  value: _rememberEmail,
+                  onChanged: _submitting ? null : _setRememberEmail,
+                ),
+                const SizedBox(height: gap),
                 if (_submitting) const LinearProgressIndicator(),
                 if (_error case final message?)
                   Text(
