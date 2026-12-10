@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../models/movie.dart';
-import '../models/movie_filters.dart';
+import '../movie.dart';
 import '../theme.dart';
 
 class FilterDialog extends StatefulWidget {
@@ -52,7 +51,7 @@ class _FilterDialogState extends State<FilterDialog> {
             initialValue: _genre,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Genre'),
-            items: ['All genres', ...movieGenreIds.keys]
+            items: ['All genres', ...sampleMovies.map((m) => m.genre).toSet()]
                 .map(
                   (genre) => DropdownMenuItem(value: genre, child: Text(genre)),
                 )
