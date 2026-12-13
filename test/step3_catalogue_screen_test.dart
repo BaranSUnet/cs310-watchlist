@@ -62,12 +62,18 @@ void main() {
     await tester.pumpAndSettle();
 
     final submit = find.widgetWithText(FilledButton, 'Search');
-    await tester.enterText(find.byType(TextField), 'Earlier');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Movie title'),
+      'Earlier',
+    );
     await tester.tap(submit);
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'Interstellar');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Movie title'),
+      'Interstellar',
+    );
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(find.text('Search unavailable'), findsOneWidget);

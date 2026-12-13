@@ -17,54 +17,63 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final _input = TextEditingController();
+  final _year = TextEditingController();
   List<Movie> _results = const [];
   String? _query;
   String? _failure;
   bool _blank = false;
-  bool _hasDraft = false;
+  String _searchedYear = '';
+  bool _invalidYear = false;
   bool _loading = false;
   int _requestId = 0;
 
   @override
   void dispose() {
     _input.dispose();
+    _year.dispose();
     super.dispose();
   }
 
-  void _editQuery(String value) {
-    final title = value.trim();
-    if (_query == null && !_blank && _hasDraft == title.isNotEmpty) return;
-    if (_blank && title.isEmpty) return;
-    if (title == _query) return;
+  void _editQuery(String _) {
+    final title = _input.text.trim();
+    final year = _year.text.trim();
+    if (title == _query && year == _searchedYear) return;
 
-    // A response for an edited title must not populate the new draft.
+    // Ignore late responses when either field changes.
     setState(() {
-      _hasDraft = title.isNotEmpty;
       _requestId++;
       _query = null;
       _results = const [];
       _failure = null;
       _loading = false;
-      _blank = false;
+      if (title.isNotEmpty) _blank = false;
+      _invalidYear = false;
     });
   }
 
-  Future<void> _search(String value) async {
-    final query = value.trim();
-    if (_loading && query == _query) return;
+  Future<void> _search() async {
+    final query = _input.text.trim();
+    final yearText = _year.text.trim();
+    final year = int.tryParse(yearText, radix: 10);
+    if (_loading && query == _query && yearText == _searchedYear) return;
+
     final request = ++_requestId;
     setState(() {
       _blank = query.isEmpty;
+      _invalidYear =
+          yearText.isNotEmpty &&
+          (yearText.length != 4 || year == null || year < 1888 || year > 2100);
+      _loading = !_blank && !_invalidYear;
+      _query = _loading ? query : null;
+      _searchedYear = yearText;
       _failure = null;
-      _query = _blank ? null : query;
       _results = const [];
-      _loading = !_blank;
     });
     FocusScope.of(context).unfocus();
-    if (_blank) return;
+    if (!_loading) return;
 
     try {
-      final results = await widget.service.search(query);
+      final results = await widget.service.search(query, year: year);
       if (!_isCurrent(request)) return;
       setState(() {
         _results = results;
@@ -107,16 +116,27 @@ class _SearchScreenState extends State<SearchScreen> {
             errorText: _blank ? 'Enter a movie title.' : null,
           ),
           onChanged: _editQuery,
-          onSubmitted: _search,
+          onSubmitted: (_) => _search(),
         ),
         const SizedBox(height: gap),
-        FilledButton(
-          onPressed: () => _search(_input.text),
-          child: const Text('Search'),
+        TextField(
+          controller: _year,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            labelText: 'Release year (optional)',
+            hintText: 'Any year',
+            prefixIcon: const Icon(Icons.calendar_today),
+            errorText: _invalidYear ? 'Enter a year from 1888 to 2100' : null,
+          ),
+          onChanged: _editQuery,
+          onSubmitted: (_) => _search(),
         ),
+        const SizedBox(height: gap),
+        FilledButton(onPressed: _search, child: const Text('Search')),
         const SizedBox(height: 20),
         if (query == null) ...[
-          if (!_blank && !_hasDraft)
+          if (!_blank && _input.text.trim().isEmpty)
             const Text('Enter a movie title.', style: TextStyle(color: muted)),
         ] else if (_loading)
           const Center(
@@ -129,20 +149,21 @@ class _SearchScreenState extends State<SearchScreen> {
             icon: Icons.error_outline,
             title: 'Search unavailable',
             message: failure,
-            action: TextButton(
-              onPressed: () => _search(query),
-              child: const Text('Retry'),
-            ),
+            action: TextButton(onPressed: _search, child: const Text('Retry')),
           )
         else if (_results.isEmpty)
-          const EmptyCard(
+          EmptyCard(
             icon: Icons.search_off,
             title: 'No movies found',
-            message: 'Try a different movie title.',
+            message: _searchedYear.isEmpty
+                ? 'Try a different movie title.'
+                : 'Try another year or clear the year field.',
           )
         else ...[
           Text(
-            'Results for “$query”',
+            _searchedYear.isEmpty
+                ? 'Results for “$query”'
+                : 'Results for “$query” ($_searchedYear)',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: gap),

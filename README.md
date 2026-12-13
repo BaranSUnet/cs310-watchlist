@@ -2,7 +2,7 @@
 
 CS310 Mobile Application Development · Group 15
 
-Watchlist is a Flutter app for Android and iOS. Discover movies and save them for later. Swipe right to save, swipe left to skip, or use the matching buttons. Discover filters by genre, release year and TMDB score. Search looks up a movie title, and Movie Details fetches the selected movie’s full description. Watchlist shows the saved movies for the current account, with watched status and personal stars.
+Watchlist is a Flutter app for Android and iOS. Discover movies and save them for later. Swipe right to save, swipe left to skip, or use the matching buttons. Discover filters by genre, release year and TMDB score. Search looks up a movie title with an optional exact release year (1888–2100). Leave the year blank to see matches across all years. Movie Details fetches the selected movie’s full description. Watchlist shows the saved movies for the current account, with watched status and personal stars.
 
 ## Run on Android or iOS
 

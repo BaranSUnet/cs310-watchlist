@@ -231,7 +231,8 @@ class _FakeMovieService implements MovieService {
   }
 
   @override
-  Future<List<Movie>> search(String query) => throw UnimplementedError();
+  Future<List<Movie>> search(String query, {int? year}) =>
+      throw UnimplementedError();
 
   @override
   Future<Movie> details(int movieId) => throw UnimplementedError();

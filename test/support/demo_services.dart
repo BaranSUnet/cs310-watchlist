@@ -27,9 +27,10 @@ class DemoMovieService implements MovieService {
       demoMovies.where(filters.matches).toList();
 
   @override
-  Future<List<Movie>> search(String query) async => demoMovies
+  Future<List<Movie>> search(String query, {int? year}) async => demoMovies
       .where(
         (movie) =>
+            (year == null || year == movie.year) &&
             movie.title.toLowerCase().contains(query.trim().toLowerCase()),
       )
       .toList();
