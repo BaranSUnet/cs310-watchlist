@@ -21,6 +21,7 @@ class _SearchScreenState extends State<SearchScreen> {
   String? _query;
   String? _failure;
   bool _blank = false;
+  bool _hasDraft = false;
   bool _loading = false;
   int _requestId = 0;
 
@@ -30,8 +31,27 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
+  void _editQuery(String value) {
+    final title = value.trim();
+    if (_query == null && !_blank && _hasDraft == title.isNotEmpty) return;
+    if (_blank && title.isEmpty) return;
+    if (title == _query) return;
+
+    // A response for an edited title must not populate the new draft.
+    setState(() {
+      _hasDraft = title.isNotEmpty;
+      _requestId++;
+      _query = null;
+      _results = const [];
+      _failure = null;
+      _loading = false;
+      _blank = false;
+    });
+  }
+
   Future<void> _search(String value) async {
     final query = value.trim();
+    if (_loading && query == _query) return;
     final request = ++_requestId;
     setState(() {
       _blank = query.isEmpty;
@@ -86,6 +106,7 @@ class _SearchScreenState extends State<SearchScreen> {
             prefixIcon: const Icon(Icons.search),
             errorText: _blank ? 'Enter a movie title.' : null,
           ),
+          onChanged: _editQuery,
           onSubmitted: _search,
         ),
         const SizedBox(height: gap),
@@ -95,7 +116,7 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
         const SizedBox(height: 20),
         if (query == null) ...[
-          if (!_blank)
+          if (!_blank && !_hasDraft)
             const Text('Enter a movie title.', style: TextStyle(color: muted)),
         ] else if (_loading)
           const Center(
