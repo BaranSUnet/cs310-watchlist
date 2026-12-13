@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'movie.dart';
+import 'models/movie.dart';
 import 'theme.dart';
 
 class ScreenBody extends StatelessWidget {
@@ -51,14 +51,16 @@ class Poster extends StatelessWidget {
       child: SizedBox(
         width: width,
         height: height,
-        child: Image.network(
-          movie.posterUrl,
-          fit: BoxFit.cover,
-          semanticLabel: '${movie.title} poster',
-          frameBuilder: (context, child, frame, synchronous) =>
-              frame == null && !synchronous ? fallback : child,
-          errorBuilder: (context, error, stack) => fallback,
-        ),
+        child: movie.posterUrl.isEmpty
+            ? fallback
+            : Image.network(
+                movie.posterUrl,
+                fit: BoxFit.cover,
+                semanticLabel: '${movie.title} poster',
+                frameBuilder: (context, child, frame, synchronous) =>
+                    frame == null && !synchronous ? fallback : child,
+                errorBuilder: (context, error, stack) => fallback,
+              ),
       ),
     );
   }
@@ -113,7 +115,9 @@ class MovieRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '${movie.year} · ${movie.genre}',
+                  movie.year == 0
+                      ? movie.genre
+                      : '${movie.year} · ${movie.genre}',
                   style: const TextStyle(color: muted),
                 ),
                 const SizedBox(height: 8),
