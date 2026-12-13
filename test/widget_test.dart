@@ -90,17 +90,29 @@ void main() {
 
       await tap(tester, tab('Search'));
       expect(find.text('Enter a movie title.'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '   ');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Movie title'),
+        '   ',
+      );
       await tap(tester, find.widgetWithText(FilledButton, 'Search'));
       expect(find.text('Enter a movie title.'), findsOneWidget);
       expect(
-        tester.widget<TextField>(find.byType(TextField)).decoration?.errorText,
+        tester
+            .widget<TextField>(find.widgetWithText(TextField, 'Movie title'))
+            .decoration
+            ?.errorText,
         'Enter a movie title.',
       );
-      await tester.enterText(find.byType(TextField), 'xyzzy');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Movie title'),
+        'xyzzy',
+      );
       await tap(tester, find.widgetWithText(FilledButton, 'Search'));
       expect(find.text('No movies found'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '  InTeR  ');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Movie title'),
+        '  InTeR  ',
+      );
       await tap(tester, find.widgetWithText(FilledButton, 'Search'));
       await tap(tester, find.text('Interstellar'));
       expect(find.text('Movie details'), findsOneWidget);

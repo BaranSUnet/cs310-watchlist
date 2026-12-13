@@ -8,7 +8,7 @@ import '../models/movie_filters.dart';
 
 abstract interface class MovieService {
   Future<List<Movie>> discover(MovieFilters filters);
-  Future<List<Movie>> search(String query);
+  Future<List<Movie>> search(String query, {int? year});
   Future<Movie> details(int movieId);
 }
 
@@ -44,10 +44,14 @@ class TmdbMovieService implements MovieService {
   }
 
   @override
-  Future<List<Movie>> search(String query) {
+  Future<List<Movie>> search(String query, {int? year}) {
     final title = query.trim();
     if (title.isEmpty) return Future.value(const []);
-    return _list('/3/search/movie', {'query': title, 'include_adult': 'false'});
+    return _list('/3/search/movie', {
+      'query': title,
+      'include_adult': 'false',
+      if (year != null) 'primary_release_year': '$year',
+    });
   }
 
   @override
