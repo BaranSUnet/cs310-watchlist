@@ -112,6 +112,7 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
     if (!mounted) return;
+    var clearRequested = false;
     final entry = await showDialog<SearchEntry>(
       context: context,
       builder: (context) => AlertDialog(
@@ -132,6 +133,14 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
               ),
         actions: [
+          if (entries.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                clearRequested = true;
+                Navigator.pop(context);
+              },
+              child: const Text('Clear history'),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Close'),
@@ -139,7 +148,17 @@ class _SearchScreenState extends State<SearchScreen> {
         ],
       ),
     );
-    if (!mounted || entry == null) return;
+    if (!mounted) return;
+    if (clearRequested) {
+      try {
+        await _history.clear();
+        if (mounted) showFeedback(context, 'Search history cleared.');
+      } catch (_) {
+        if (mounted) showFeedback(context, 'Could not clear search history.');
+      }
+      return;
+    }
+    if (entry == null) return;
     _input.text = entry.title;
     _year.text = entry.year;
     _editQuery(entry.title);

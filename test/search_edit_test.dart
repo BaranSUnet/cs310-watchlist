@@ -227,4 +227,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(queries, ['Dune:1984', 'Dune:1984']);
   });
+
+  testWidgets('Clear history removes saved entries without changing results', (
+    tester,
+  ) async {
+    await openSearch(
+      tester,
+      MockClient((request) async {
+        return http.Response('{"results":[]}', 200);
+      }),
+    );
+    await tester.enterText(input, 'Dune');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Recent searches'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'Dune'), findsOneWidget);
+    await tester.tap(find.text('Clear history'));
+    await tester.pumpAndSettle();
+    expect(find.text('No movies found'), findsOneWidget);
+    await tester.tap(find.byTooltip('Recent searches'));
+    await tester.pumpAndSettle();
+    expect(find.text('No recent searches yet.'), findsOneWidget);
+    expect(find.text('Clear history'), findsNothing);
+  });
 }

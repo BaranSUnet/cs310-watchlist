@@ -45,4 +45,21 @@ void main() {
     });
     expect((await SearchHistory('alice').load()).single.label, 'Dune (1984)');
   });
+
+  test('Clearing one account preserves other accounts and settings', () async {
+    final alice = SearchHistory('alice');
+    final bob = SearchHistory('bob');
+    await alice.remember(const SearchEntry('Dune', '1984'));
+    await bob.remember(const SearchEntry('Alien', ''));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('discover_filters.alice', 'saved filters');
+
+    await alice.clear();
+    expect(await SearchHistory('alice').load(), isEmpty);
+    expect((await bob.load()).single.label, 'Alien');
+    expect(prefs.getString('discover_filters.alice'), 'saved filters');
+    await alice.clear();
+    await alice.remember(const SearchEntry('Arrival', '2016'));
+    expect((await alice.load()).single.label, 'Arrival (2016)');
+  });
 }
