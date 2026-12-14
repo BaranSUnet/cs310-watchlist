@@ -70,4 +70,11 @@ class SearchHistory {
     );
     if (!saved) throw StateError('Could not save search history.');
   }
+
+  Future<void> clear() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.remove(_key)) {
+      throw StateError('Could not clear search history.');
+    }
+  }
 }
