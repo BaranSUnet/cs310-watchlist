@@ -2,13 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../models/movie.dart';
 import '../services/movie_service.dart';
+import '../services/search_history.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, required this.service, required this.onOpen});
+  const SearchScreen({
+    super.key,
+    required this.service,
+    required this.onOpen,
+    required this.uid,
+  });
 
   final MovieService service;
+  final String uid;
   final ValueChanged<Movie> onOpen;
 
   @override
@@ -26,6 +33,7 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _invalidYear = false;
   bool _loading = false;
   int _requestId = 0;
+  late final _history = SearchHistory(widget.uid);
 
   @override
   void dispose() {
@@ -73,6 +81,15 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!_loading) return;
 
     try {
+      await _history.remember(SearchEntry(query, yearText));
+    } catch (_) {
+      if (mounted && request == _requestId) {
+        showFeedback(context, 'Could not save search history.');
+      }
+    }
+    if (!_isCurrent(request)) return;
+
+    try {
       final results = await widget.service.search(query, year: year);
       if (!_isCurrent(request)) return;
       setState(() {
@@ -84,6 +101,49 @@ class _SearchScreenState extends State<SearchScreen> {
     } catch (_) {
       _showFailure(request, 'Could not search for movies. Try again.');
     }
+  }
+
+  Future<void> _openHistory() async {
+    List<SearchEntry> entries;
+    try {
+      entries = await _history.load();
+    } catch (_) {
+      if (mounted) showFeedback(context, 'Could not load search history.');
+      return;
+    }
+    if (!mounted) return;
+    final entry = await showDialog<SearchEntry>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Recent searches'),
+        content: entries.isEmpty
+            ? const Text('No recent searches yet.')
+            : SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final entry in entries)
+                      ListTile(
+                        leading: const Icon(Icons.history),
+                        title: Text(entry.label),
+                        onTap: () => Navigator.pop(context, entry),
+                      ),
+                  ],
+                ),
+              ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || entry == null) return;
+    _input.text = entry.title;
+    _year.text = entry.year;
+    _editQuery(entry.title);
+    await _search();
   }
 
   void _showFailure(int request, String message) {
@@ -113,6 +173,11 @@ class _SearchScreenState extends State<SearchScreen> {
           decoration: InputDecoration(
             labelText: 'Movie title',
             prefixIcon: const Icon(Icons.search),
+            suffixIcon: IconButton(
+              tooltip: 'Recent searches',
+              icon: const Icon(Icons.history),
+              onPressed: _openHistory,
+            ),
             errorText: _blank ? 'Enter a movie title.' : null,
           ),
           onChanged: _editQuery,

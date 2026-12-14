@@ -83,7 +83,13 @@ class _WatchlistAppState extends State<WatchlistApp> {
             create: (_) => CatalogueState(widget.movies, account.uid)..load(),
           ),
         ],
-        child: _app(HomeScreen(auth: widget.auth, movies: widget.movies)),
+        child: _app(
+          HomeScreen(
+            auth: widget.auth,
+            movies: widget.movies,
+            uid: account.uid,
+          ),
+        ),
       );
     },
   );
