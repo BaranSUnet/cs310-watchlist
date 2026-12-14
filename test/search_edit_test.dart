@@ -6,8 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   Future<void> openSearch(WidgetTester tester, MockClient client) async {
     addTearDown(client.close);
     await tester.pumpWidget(
@@ -16,6 +18,7 @@ void main() {
           body: SearchScreen(
             service: TmdbMovieService(client: client, token: 'test-only'),
             onOpen: (_) {},
+            uid: 'test-user',
           ),
         ),
       ),
@@ -196,4 +199,32 @@ void main() {
       expect(find.text('No movies found'), findsOneWidget);
     },
   );
+
+  testWidgets('Recent search repeats the stored title and year', (
+    tester,
+  ) async {
+    final queries = <String>[];
+    await openSearch(
+      tester,
+      MockClient((request) async {
+        final params = request.url.queryParameters;
+        queries.add('${params['query']}:${params['primary_release_year']}');
+        return http.Response('{"results":[]}', 200);
+      }),
+    );
+    await tester.enterText(input, 'Dune');
+    await tester.enterText(year, '1984');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    await tester.enterText(year, '9999');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Recent searches'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dune (1984)'), findsOneWidget);
+    expect(find.text('Dune (9999)'), findsNothing);
+    await tester.tap(find.text('Dune (1984)'));
+    await tester.pumpAndSettle();
+    expect(queries, ['Dune:1984', 'Dune:1984']);
+  });
 }

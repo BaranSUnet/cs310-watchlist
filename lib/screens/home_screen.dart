@@ -14,9 +14,15 @@ import 'filter_dialog.dart';
 import 'search_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.auth, required this.movies});
+  const HomeScreen({
+    super.key,
+    required this.auth,
+    required this.movies,
+    required this.uid,
+  });
 
   final AuthService auth;
+  final String uid;
   final MovieService movies;
 
   @override
@@ -475,7 +481,11 @@ class _HomeScreenState extends State<HomeScreen> {
         index: _tab,
         children: [
           _discover(catalogue, watchlist),
-          SearchScreen(onOpen: _openMovie, service: widget.movies),
+          SearchScreen(
+            onOpen: _openMovie,
+            service: widget.movies,
+            uid: widget.uid,
+          ),
           _watchlist(watchlist),
         ],
       ),
