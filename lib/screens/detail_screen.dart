@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/movie.dart';
+import '../models/saved_movie.dart';
 import '../services/movie_service.dart';
 import '../state/watchlist_state.dart';
 import '../theme.dart';
@@ -23,22 +24,6 @@ class _DetailScreenState extends State<DetailScreen> {
   void _retry() => setState(() {
     _details = widget.service.details(widget.movieId);
   });
-
-  Future<void> _toggle(Movie movie, bool saved) async {
-    final watchlist = context.read<WatchlistState>();
-    final updated = saved
-        ? await watchlist.remove(movie.id)
-        : await watchlist.add(movie);
-    if (!mounted) return;
-    showFeedback(
-      context,
-      !updated
-          ? 'Could not update your watchlist. Try again.'
-          : saved
-          ? 'Removed from watchlist'
-          : 'Added to watchlist',
-    );
-  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -68,14 +53,18 @@ class _DetailScreenState extends State<DetailScreen> {
             ],
           );
         }
-        return _movieContent(movie);
+        return _MovieDetails(movie: movie);
       },
     ),
   );
+}
 
-  Widget _movieContent(Movie movie) {
-    final watchlist = context.watch<WatchlistState>();
-    final saved = watchlist.contains(movie.id);
+class _MovieDetails extends StatelessWidget {
+  const _MovieDetails({required this.movie});
+  final Movie movie;
+
+  @override
+  Widget build(BuildContext context) {
     return ScreenBody(
       children: [
         Row(
@@ -112,19 +101,91 @@ class _DetailScreenState extends State<DetailScreen> {
           movie.overview.isEmpty ? 'No description available.' : movie.overview,
         ),
         const SizedBox(height: 24),
+        _WatchlistControls(movie: movie),
+        const SizedBox(height: 8),
+        const Text(
+          'You can rate saved movies in Watchlist.',
+          style: TextStyle(color: muted),
+        ),
+      ],
+    );
+  }
+}
+
+class _WatchlistControls extends StatelessWidget {
+  const _WatchlistControls({required this.movie});
+  final Movie movie;
+
+  Future<void> _toggle(BuildContext context, bool saved) async {
+    final watchlist = context.read<WatchlistState>();
+    final updated = saved
+        ? await watchlist.remove(movie.id)
+        : await watchlist.add(movie);
+    if (!context.mounted) return;
+    showFeedback(
+      context,
+      !updated
+          ? 'Could not update your watchlist. Try again.'
+          : saved
+          ? 'Removed from watchlist'
+          : 'Added to watchlist',
+    );
+  }
+
+  Future<void> _setWatched(
+    BuildContext context,
+    SavedMovie entry,
+    bool watched,
+  ) async {
+    final updated = await context.read<WatchlistState>().setWatched(
+      entry,
+      watched,
+    );
+    if (!context.mounted) return;
+    showFeedback(
+      context,
+      updated
+          ? 'Watch status updated'
+          : 'Could not confirm watched status. Try again.',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = context.watch<WatchlistState>();
+    if (list.error != null) {
+      return TextButton.icon(
+        onPressed: list.load,
+        icon: const Icon(Icons.refresh),
+        label: const Text('Retry loading watchlist'),
+      );
+    }
+    if (list.loading) return const LinearProgressIndicator();
+    final entry = list.entries
+        .where((row) => row.movie.id == movie.id)
+        .firstOrNull;
+    final saved = entry != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (entry != null)
+          CheckboxListTile(
+            title: const Text('Watched'),
+            value: entry.watched,
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            onChanged: list.canWrite
+                ? (value) => _setWatched(context, entry, value ?? false)
+                : null,
+          ),
         FilledButton.icon(
-          onPressed: watchlist.canWrite ? () => _toggle(movie, saved) : null,
+          onPressed: list.canWrite ? () => _toggle(context, saved) : null,
           icon: Icon(
             saved
                 ? Icons.bookmark_remove_outlined
                 : Icons.bookmark_add_outlined,
           ),
           label: Text(saved ? 'Remove from watchlist' : 'Add to watchlist'),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'You can rate saved movies in Watchlist.',
-          style: TextStyle(color: muted),
         ),
       ],
     );

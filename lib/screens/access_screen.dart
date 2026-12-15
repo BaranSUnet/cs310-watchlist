@@ -1,7 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/auth_service.dart';
+import '../services/email_preference.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -15,7 +16,14 @@ class AccessScreen extends StatefulWidget {
 }
 
 class _AccessScreenState extends State<AccessScreen> {
-  static const _rememberEmailKey = 'rememberEmail';
+  static const _demoEmail = String.fromEnvironment('WATCHLIST_DEMO_EMAIL');
+  static const _demoPassword = String.fromEnvironment(
+    'WATCHLIST_DEMO_PASSWORD',
+  );
+  static const _hasDemoAccount =
+      kDebugMode && _demoEmail != '' && _demoPassword != '';
+
+  final _emailPreference = EmailPreference();
 
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
@@ -26,6 +34,7 @@ class _AccessScreenState extends State<AccessScreen> {
   bool _rememberEmail = false;
   bool _emailEdited = false;
   bool _rememberEmailChanged = false;
+  bool _demoFilled = false;
   String? _error;
 
   @override
@@ -35,42 +44,20 @@ class _AccessScreenState extends State<AccessScreen> {
   }
 
   Future<void> _restoreRememberedEmail() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(_rememberEmailKey);
-      if (!mounted ||
-          _emailEdited ||
-          _rememberEmailChanged ||
-          _submitting ||
-          saved == null ||
-          saved.isEmpty) {
-        return;
-      }
-      _email.text = saved;
-      setState(() => _rememberEmail = true);
-    } catch (_) {
-      // The account form still works if preferences are unavailable.
+    final saved = await _emailPreference.read();
+    if (!mounted || _emailEdited || _rememberEmailChanged || _submitting) {
+      return;
     }
-  }
-
-  Future<void> _saveRememberedEmail(String? email) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (email == null) {
-        await prefs.remove(_rememberEmailKey);
-      } else {
-        await prefs.setString(_rememberEmailKey, email);
-      }
-    } catch (_) {
-      // Saving an optional preference does not affect authentication.
-    }
+    if (saved == null || saved.isEmpty) return;
+    _email.text = saved;
+    setState(() => _rememberEmail = true);
   }
 
   void _setRememberEmail(bool? value) {
     final remember = value ?? false;
     _rememberEmailChanged = true;
     setState(() => _rememberEmail = remember);
-    if (!remember) _saveRememberedEmail(null);
+    if (!remember) _emailPreference.save(null);
   }
 
   Future<void> _continue() async {
@@ -82,13 +69,16 @@ class _AccessScreenState extends State<AccessScreen> {
     });
     final email = _email.text.trim();
     final rememberEmail = _rememberEmail;
+    final usingDemoShortcut = _demoFilled;
     try {
       if (_signUp) {
         await widget.auth.signUp(email, _password.text);
       } else {
         await widget.auth.login(email, _password.text);
       }
-      await _saveRememberedEmail(rememberEmail ? email : null);
+      if (!usingDemoShortcut) {
+        await _emailPreference.save(rememberEmail ? email : null);
+      }
     } on AuthFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
@@ -98,9 +88,34 @@ class _AccessScreenState extends State<AccessScreen> {
     }
   }
 
-  void _toggleAccountMode() {
+  void _fillDemoAccount() {
+    _emailEdited = true;
+    _form.currentState!.reset();
+    _email.text = _demoEmail;
+    _password.text = _demoPassword;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _demoFilled = true;
+      _isPasswordHidden = true;
+      _error = null;
+    });
+  }
+
+  void _editEmail() {
+    _emailEdited = true;
+    if (!_demoFilled) return;
     _password.clear();
     setState(() {
+      _demoFilled = false;
+      _isPasswordHidden = true;
+    });
+  }
+
+  void _toggleAccountMode() {
+    if (_demoFilled) _email.clear();
+    _password.clear();
+    setState(() {
+      _demoFilled = false;
       _signUp = !_signUp;
       _isPasswordHidden = true;
       _error = null;
@@ -156,7 +171,7 @@ class _AccessScreenState extends State<AccessScreen> {
                   decoration: const InputDecoration(labelText: 'Email'),
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
-                  onChanged: (_) => _emailEdited = true,
+                  onChanged: (_) => _editEmail(),
                   validator: (value) {
                     final email = value?.trim() ?? '';
                     if (email.isEmpty) return 'Email is required';
@@ -230,6 +245,11 @@ class _AccessScreenState extends State<AccessScreen> {
                     signUp ? 'Already registered? Log in' : 'New here? Sign up',
                   ),
                 ),
+                if (!signUp && _hasDemoAccount)
+                  TextButton(
+                    onPressed: _submitting ? null : _fillDemoAccount,
+                    child: const Text('Use demo account'),
+                  ),
               ],
             ),
           ),
