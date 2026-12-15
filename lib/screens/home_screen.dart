@@ -348,90 +348,92 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => setState(() => _tab = 0),
             child: const Text('Browse movies'),
           ),
-        ),
-      for (final entry in watchlist.entries) ...[
-        Card(
-          key: ValueKey('saved-${entry.movie.id}'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              MovieRow(
-                movie: entry.movie,
-                onOpen: () => _openMovie(entry.movie),
-              ),
-              const Divider(height: 1, color: line),
-              CheckboxListTile(
-                title: const Text('Watched'),
-                value: entry.watched,
-                onChanged: !watchlist.canWrite
-                    ? null
-                    : (value) => _reportUpdate(
-                        watchlist.setWatched(entry, value ?? false),
-                        'Watch status updated',
-                      ),
-                controlAffinity: ListTileControlAffinity.leading,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(gap, 0, gap, gap),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.rating == null
-                          ? 'Your rating: Unrated'
-                          : 'Your rating: ${entry.rating}/5',
-                    ),
-                    Wrap(
-                      children: [
-                        for (int star = 1; star <= 5; star++)
-                          IconButton(
-                            tooltip: 'Rate ${entry.movie.title} $star out of 5',
-                            onPressed: !watchlist.canWrite
-                                ? null
-                                : () => _reportUpdate(
-                                    watchlist.setRating(entry, star),
-                                    'Rating saved',
-                                  ),
-                            icon: Icon(
-                              star <= (entry.rating ?? 0)
-                                  ? Icons.star
-                                  : Icons.star_border,
-                              color: blue,
-                            ),
-                          ),
-                      ],
-                    ),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      spacing: 8,
-                      children: [
-                        if (entry.rating != null)
-                          TextButton(
-                            onPressed: !watchlist.canWrite
-                                ? null
-                                : () => _reportUpdate(
-                                    watchlist.setRating(entry, null),
-                                    'Rating cleared',
-                                  ),
-                            child: const Text('Clear rating'),
-                          ),
-                        TextButton.icon(
-                          onPressed: !watchlist.canWrite || _signingOut
-                              ? null
-                              : () => _removeWithUndo(entry.movie.id),
-                          icon: const Icon(Icons.delete_outline),
-                          label: const Text('Remove'),
-                        ),
-                      ],
-                    ),
-                  ],
+        )
+      else
+        for (final entry in watchlist.entries) ...[
+          Card(
+            key: ValueKey('saved-${entry.movie.id}'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                MovieRow(
+                  movie: entry.movie,
+                  onOpen: () => _openMovie(entry.movie),
                 ),
-              ),
-            ],
+                const Divider(height: 1, color: line),
+                CheckboxListTile(
+                  title: const Text('Watched'),
+                  value: entry.watched,
+                  onChanged: !watchlist.canWrite
+                      ? null
+                      : (value) => _reportUpdate(
+                          watchlist.setWatched(entry, value ?? false),
+                          'Watch status updated',
+                        ),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(gap, 0, gap, gap),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.rating == null
+                            ? 'Your rating: Unrated'
+                            : 'Your rating: ${entry.rating}/5',
+                      ),
+                      Wrap(
+                        children: [
+                          for (int star = 1; star <= 5; star++)
+                            IconButton(
+                              tooltip:
+                                  'Rate ${entry.movie.title} $star out of 5',
+                              onPressed: !watchlist.canWrite
+                                  ? null
+                                  : () => _reportUpdate(
+                                      watchlist.setRating(entry, star),
+                                      'Rating saved',
+                                    ),
+                              icon: Icon(
+                                star <= (entry.rating ?? 0)
+                                    ? Icons.star
+                                    : Icons.star_border,
+                                color: blue,
+                              ),
+                            ),
+                        ],
+                      ),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 8,
+                        children: [
+                          if (entry.rating != null)
+                            TextButton(
+                              onPressed: !watchlist.canWrite
+                                  ? null
+                                  : () => _reportUpdate(
+                                      watchlist.setRating(entry, null),
+                                      'Rating cleared',
+                                    ),
+                              child: const Text('Clear rating'),
+                            ),
+                          TextButton.icon(
+                            onPressed: !watchlist.canWrite || _signingOut
+                                ? null
+                                : () => _removeWithUndo(entry.movie.id),
+                            icon: const Icon(Icons.delete_outline),
+                            label: const Text('Remove'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: gap),
-      ],
+          const SizedBox(height: gap),
+        ],
     ],
   );
 
@@ -443,6 +445,14 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: Text(const ['Discover', 'Search', 'Watchlist'][_tab]),
         actions: [
+          if (_tab == 2)
+            IconButton(
+              tooltip: 'Refresh watchlist',
+              icon: const Icon(Icons.refresh),
+              onPressed: watchlist.canWrite && !_signingOut
+                  ? watchlist.load
+                  : null,
+            ),
           IconButton(
             tooltip: 'Credits',
             icon: const Icon(Icons.info_outline),
