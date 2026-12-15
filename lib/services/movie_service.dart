@@ -40,7 +40,7 @@ class TmdbMovieService implements MovieService {
       if (genreId != null) 'with_genres': '$genreId',
       if (year != null) 'primary_release_date.gte': '$year-01-01',
       if (filters.score > 0) 'vote_average.gte': '${filters.score}',
-    });
+    }, preferredGenre: filters.genre);
   }
 
   @override
@@ -64,7 +64,11 @@ class TmdbMovieService implements MovieService {
     return movie;
   }
 
-  Future<List<Movie>> _list(String path, Map<String, String> query) async {
+  Future<List<Movie>> _list(
+    String path,
+    Map<String, String> query, {
+    String? preferredGenre,
+  }) async {
     final json = await _get(path, query);
     final results = json['results'];
     if (results is! List) {
@@ -74,7 +78,7 @@ class TmdbMovieService implements MovieService {
     }
     final movies = results
         .whereType<Map<String, dynamic>>()
-        .map(Movie.fromJson)
+        .map((row) => Movie.fromJson(row, preferredGenre: preferredGenre))
         .where((movie) => movie.id > 0)
         .toList();
     if (results.isNotEmpty && movies.isEmpty) {

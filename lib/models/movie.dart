@@ -31,7 +31,7 @@ class Movie {
     this.posterPath,
   );
 
-  factory Movie.fromJson(Map<String, dynamic> json) {
+  factory Movie.fromJson(Map<String, dynamic> json, {String? preferredGenre}) {
     final releaseDate = _text(json['release_date']);
     final releaseYear = releaseDate.length >= 4
         ? int.tryParse(releaseDate.substring(0, 4))
@@ -41,7 +41,7 @@ class Movie {
     return Movie(
       _integer(json['id']) ?? 0,
       title.isEmpty ? 'Untitled movie' : title,
-      _genre(json),
+      _genre(json, preferredGenre),
       _integer(json['year']) ?? releaseYear ?? 0,
       score.clamp(0, 10).toDouble(),
       _text(json['overview']),
@@ -75,7 +75,7 @@ class Movie {
     'posterPath': posterPath,
   };
 
-  static String _genre(Map<String, dynamic> json) {
+  static String _genre(Map<String, dynamic> json, String? preferredGenre) {
     final stored = _text(json['genre']);
     if (stored.isNotEmpty) return stored;
 
@@ -93,6 +93,12 @@ class Movie {
 
     final ids = json['genre_ids'];
     if (ids is List) {
+      // A filter can match the second or third genre in the response.
+      if (preferredGenre != null &&
+          movieGenreIds.containsKey(preferredGenre) &&
+          ids.contains(movieGenreIds[preferredGenre])) {
+        return preferredGenre;
+      }
       for (final id in ids) {
         for (final entry in movieGenreIds.entries) {
           if (entry.value == id) return entry.key;

@@ -73,7 +73,7 @@ void main() {
       await tester.ensureVisible(card);
       await tester.drag(card, const Offset(280, 0));
       await tester.pumpAndSettle();
-      expect(find.text('No more matching movies'), findsOneWidget);
+      expect(find.text('End of this batch'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tap(tester, tab('Watchlist'));

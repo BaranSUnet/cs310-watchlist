@@ -21,8 +21,12 @@ class DiscoverScreen extends StatefulWidget {
 class _DiscoverScreenState extends State<DiscoverScreen> {
   final Set<int> _seen = {};
   List<Movie>? _shuffled;
+  int _deckRevision = 0;
 
-  void _advance(Movie movie) => setState(() => _seen.add(movie.id));
+  void _advance(Movie movie, int deckRevision) {
+    if (!mounted || deckRevision != _deckRevision) return;
+    setState(() => _seen.add(movie.id));
+  }
 
   Future<bool> _save(Movie movie) async {
     final watchlist = context.read<WatchlistState>();
@@ -42,6 +46,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
 
   Future<void> _applyFilters(MovieFilters filters) {
     setState(() {
+      _deckRevision++;
       _seen.clear();
       _shuffled = null;
     });
@@ -69,6 +74,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final canSave = context.select<WatchlistState, bool>(
       (watchlist) => watchlist.canWrite,
     );
+    final watchlistError = context.select<WatchlistState, String?>(
+      (watchlist) => watchlist.error,
+    );
+    final deckRevision = _deckRevision;
     final deck = (_shuffled ?? catalogue.movies)
         .where((movie) => !_seen.contains(movie.id))
         .toList();
@@ -98,6 +107,18 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             warning,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
+        if (watchlistError != null) ...[
+          Text(
+            watchlistError,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+          TextButton.icon(
+            onPressed: () => context.read<WatchlistState>().load(),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry watchlist'),
+          ),
+          const SizedBox(height: gap),
+        ],
         if (catalogue.loading)
           const Center(child: CircularProgressIndicator())
         else if (catalogue.error case final error?)
@@ -113,35 +134,40 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         else if (movie == null)
           EmptyCard(
             icon: Icons.movie_filter_outlined,
-            title: 'No more matching movies',
-            message: 'Change your filters or reset the list.',
+            title: catalogue.movies.isEmpty
+                ? 'No matching movies in this batch'
+                : 'End of this batch',
+            message: 'Change your filters or reset to start again.',
             action: TextButton(
               onPressed: () => _applyFilters(const MovieFilters()),
               child: const Text('Reset filters'),
             ),
           )
         else ...[
-          Dismissible(
-            key: ValueKey(movie.id),
-            direction: DismissDirection.horizontal,
-            resizeDuration: null,
-            background: const _SwipeCue(
-              label: 'Save',
-              icon: Icons.bookmark_add_outlined,
-              alignment: Alignment.centerLeft,
-            ),
-            secondaryBackground: const _SwipeCue(
-              label: 'Skip',
-              icon: Icons.close,
-              alignment: Alignment.centerRight,
-            ),
-            confirmDismiss: (direction) async =>
-                direction == DismissDirection.endToStart ||
-                (canSave && await _save(movie)),
-            onDismissed: (_) => _advance(movie),
-            child: _DiscoverMovieCard(
-              movie: movie,
-              onOpen: () => widget.onOpen(movie),
+          KeyedSubtree(
+            key: ValueKey(deckRevision),
+            child: Dismissible(
+              key: ValueKey(movie.id),
+              direction: DismissDirection.horizontal,
+              resizeDuration: null,
+              background: const _SwipeCue(
+                label: 'Save',
+                icon: Icons.bookmark_add_outlined,
+                alignment: Alignment.centerLeft,
+              ),
+              secondaryBackground: const _SwipeCue(
+                label: 'Skip',
+                icon: Icons.close,
+                alignment: Alignment.centerRight,
+              ),
+              confirmDismiss: (direction) async =>
+                  direction == DismissDirection.endToStart ||
+                  (canSave && await _save(movie)),
+              onDismissed: (_) => _advance(movie, deckRevision),
+              child: _DiscoverMovieCard(
+                movie: movie,
+                onOpen: () => widget.onOpen(movie),
+              ),
             ),
           ),
           const SizedBox(height: gap),
@@ -149,7 +175,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => _advance(movie),
+                  onPressed: () => _advance(movie, deckRevision),
                   icon: const Icon(Icons.arrow_back),
                   label: const Text('Skip'),
                 ),
@@ -159,7 +185,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 child: FilledButton.icon(
                   onPressed: canSave
                       ? () async {
-                          if (await _save(movie) && mounted) _advance(movie);
+                          if (await _save(movie)) _advance(movie, deckRevision);
                         }
                       : null,
                   icon: const Icon(Icons.bookmark_add_outlined),

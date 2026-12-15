@@ -51,7 +51,7 @@ void main() {
     expect(find.text('Sci-Fi  ·  Any year  ·  Any score'), findsOneWidget);
     expect(find.text('Interstellar'), findsOneWidget);
     await tap(find.widgetWithText(OutlinedButton, 'Skip'));
-    expect(find.text('No more matching movies'), findsOneWidget);
+    expect(find.text('End of this batch'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
