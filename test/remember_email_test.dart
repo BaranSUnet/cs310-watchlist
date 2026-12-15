@@ -83,11 +83,18 @@ void main() {
     expect(prefs.getKeys(), isEmpty);
   });
 
-  testWidgets('invalid sign-up fields keep the account form open', (
+  testWidgets('switching forms clears validation and keeps the typed email', (
     tester,
   ) async {
     await launch(tester);
+
+    await tap(tester, find.text('Log in'));
+    expect(find.text('Email is required'), findsOneWidget);
+    expect(find.text('Password is required'), findsOneWidget);
     await tap(tester, find.text('New here? Sign up'));
+    expect(find.text('Email is required'), findsNothing);
+    expect(find.text('Password is required'), findsNothing);
+
     await tester.enterText(fields.first, 'missing-domain');
     await tester.enterText(fields.last, 'short');
     await tap(tester, find.text('Create account'));
@@ -95,5 +102,18 @@ void main() {
     expect(find.text('Enter a valid email address'), findsOneWidget);
     expect(find.text('Use at least 6 characters'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
+
+    await tap(tester, find.text('Already registered? Log in'));
+    expect(find.text('Enter a valid email address'), findsNothing);
+    expect(find.text('Use at least 6 characters'), findsNothing);
+    expect(
+      tester.widget<EditableText>(fields.first).controller.text,
+      'missing-domain',
+    );
+    expect(tester.widget<EditableText>(fields.last).controller.text, isEmpty);
+
+    await tap(tester, find.text('Log in'));
+    expect(find.text('Enter a valid email address'), findsOneWidget);
+    expect(find.text('Password is required'), findsOneWidget);
   });
 }
