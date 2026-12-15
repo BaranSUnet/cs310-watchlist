@@ -12,6 +12,7 @@ class WatchlistState extends ChangeNotifier {
   final WatchlistRepository _repository;
   final String _uid;
   final List<SavedMovie> _entries = [];
+  Future<void>? _pendingLoad;
   _WatchlistPhase _phase = _WatchlistPhase.initial;
 
   List<SavedMovie> get entries => List.unmodifiable(_entries);
@@ -35,6 +36,11 @@ class WatchlistState extends ChangeNotifier {
       return;
     }
 
+    _pendingLoad = _loadEntries();
+    await _pendingLoad;
+  }
+
+  Future<void> _loadEntries() async {
     _changePhase(_WatchlistPhase.loading);
     try {
       final loaded = await _repository.load(_uid);
@@ -51,6 +57,8 @@ class WatchlistState extends ChangeNotifier {
   Future<bool> add(Movie movie) => restore(SavedMovie(movie));
 
   Future<bool> restore(SavedMovie entry) async {
+    // Undo can be tapped while Refresh is still fetching the latest list.
+    if (loading) await _pendingLoad;
     if (_phase == _WatchlistPhase.disposed) return false;
     if (contains(entry.movie.id)) return true;
     return _write(
@@ -64,6 +72,8 @@ class WatchlistState extends ChangeNotifier {
     return _update(
       movieId,
       () => _repository.updateWatched(_uid, movieId, watched),
+      (current) =>
+          SavedMovie(current.movie, watched: watched, rating: current.rating),
     );
   }
 
@@ -72,13 +82,27 @@ class WatchlistState extends ChangeNotifier {
     return _update(
       movieId,
       () => _repository.updateRating(_uid, movieId, rating),
+      (current) =>
+          SavedMovie(current.movie, watched: current.watched, rating: rating),
     );
   }
 
-  Future<bool> _update(int movieId, Future<SavedMovie> Function() request) {
+  Future<bool> _update(
+    int movieId,
+    Future<SavedMovie> Function() request,
+    SavedMovie Function(SavedMovie) applyField,
+  ) {
     final index = _indexOf(movieId);
     if (index == -1) return Future.value(false);
-    return _write(request, (stored) => _entries[index] = stored);
+    final current = _entries[index];
+    return _write(() async {
+      try {
+        return await request();
+      } on SavedWithoutRefresh {
+        // Only the field we just wrote is known to have changed.
+        return applyField(current);
+      }
+    }, (stored) => _entries[index] = stored);
   }
 
   Future<bool> remove(int movieId) => _delete(movieId);

@@ -59,15 +59,28 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
 
   Future<void> _undo(WatchlistState watchlist, SavedMovie removed) async {
     if (!mounted || widget.signingOut) return;
+    if (watchlist.error != null) {
+      await watchlist.load();
+      if (!mounted || widget.signingOut) return;
+    }
     if (watchlist.contains(removed.movie.id)) {
       showFeedback(context, 'Already in watchlist');
       return;
     }
     final restored = await watchlist.restore(removed);
     if (!mounted || widget.signingOut) return;
-    showFeedback(
-      context,
-      restored ? 'Restored to watchlist' : 'Could not restore this movie.',
+    if (restored) {
+      showFeedback(context, 'Restored to watchlist');
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Could not restore this movie.'),
+        action: SnackBarAction(
+          label: 'Retry Undo',
+          onPressed: () => _undo(watchlist, removed),
+        ),
+      ),
     );
   }
 
