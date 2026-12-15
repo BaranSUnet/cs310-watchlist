@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cs310_watchlist/main.dart';
 import 'package:cs310_watchlist/models/saved_movie.dart';
+import 'package:cs310_watchlist/services/watchlist_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -88,6 +89,86 @@ void main() {
     expect(repository.loadedUids, [_uid, _uid, _uid]);
   });
 
+  for (final failRefresh in [false, true]) {
+    testWidgets(
+      'Undo during refresh keeps the saved movie (read failure: $failRefresh)',
+      (tester) async {
+        final repository = _RefreshRepository();
+        await repository.add(
+          _uid,
+          SavedMovie(demoMovies.first, watched: true, rating: 4),
+        );
+        await _openWatchlist(tester, repository);
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+
+        final pending = Completer<void>();
+        repository.pendingLoad = pending;
+        await tester.tap(_refresh);
+        await tester.pump();
+        await tester.tap(find.text('Undo'));
+        await tester.pump();
+        expect(await repository.load(_uid), isEmpty);
+
+        if (failRefresh) {
+          pending.completeError(StateError('Refresh failed'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Retry Undo'));
+        } else {
+          pending.complete();
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Restored to watchlist'), findsOneWidget);
+        expect(find.text('Your rating: 4/5'), findsOneWidget);
+        expect((await repository.load(_uid)).single.watched, isTrue);
+      },
+    );
+  }
+
+  testWidgets('signing out drops an Undo waiting for refresh', (tester) async {
+    final repository = _RefreshRepository();
+    await repository.add(_uid, SavedMovie(demoMovies.first));
+    await _openWatchlist(tester, repository);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    final pending = Completer<void>();
+    repository.pendingLoad = pending;
+    await tester.tap(_refresh);
+    await tester.pump();
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Log out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome to Watchlist'), findsOneWidget);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(await repository.load(_uid), isEmpty);
+  });
+
+  testWidgets(
+    'a read failure after a successful write keeps the acknowledged field',
+    (tester) async {
+      final repository = _RefreshRepository()..failReadback = true;
+      await repository.add(_uid, SavedMovie(demoMovies.first, rating: 2));
+      await _openWatchlist(tester, repository);
+      await tester.tap(find.text('Watched'));
+      await tester.pumpAndSettle();
+      expect(find.text('Watch status updated'), findsOneWidget);
+      final check = find.byType(CheckboxListTile);
+      expect(tester.widget<CheckboxListTile>(check).value, isTrue);
+      expect(find.text('Your rating: 2/5'), findsOneWidget);
+      await tester.tap(find.byTooltip('Rate Interstellar 4 out of 5'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your rating: 4/5'), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(check).value, isTrue);
+      expect((await repository.load(_uid)).single.rating, 4);
+      await tester.tap(find.text('Clear rating'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your rating: Unrated'), findsOneWidget);
+      expect((await repository.load(_uid)).single.rating, isNull);
+    },
+  );
+
   testWidgets('refresh is disabled while a watchlist write is pending', (
     tester,
   ) async {
@@ -116,6 +197,7 @@ class _RefreshRepository extends MemoryWatchlistRepository {
   final loadedUids = <String>[];
   Completer<void>? pendingLoad;
   Completer<void>? pendingWrite;
+  bool failReadback = false;
 
   @override
   Future<List<SavedMovie>> load(String uid) async {
@@ -135,6 +217,15 @@ class _RefreshRepository extends MemoryWatchlistRepository {
     final pending = pendingWrite;
     pendingWrite = null;
     if (pending != null) await pending.future;
-    return super.updateWatched(uid, movieId, watched);
+    final saved = await super.updateWatched(uid, movieId, watched);
+    if (failReadback) throw const SavedWithoutRefresh();
+    return saved;
+  }
+
+  @override
+  Future<SavedMovie> updateRating(String uid, int movieId, int? rating) async {
+    final saved = await super.updateRating(uid, movieId, rating);
+    if (failReadback) throw const SavedWithoutRefresh();
+    return saved;
   }
 }

@@ -2,6 +2,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/saved_movie.dart';
 
+// Firestore accepted the field change but the updated row could not be read.
+class SavedWithoutRefresh implements Exception {
+  const SavedWithoutRefresh();
+}
+
 abstract interface class WatchlistRepository {
   Future<List<SavedMovie>> load(String uid);
   Future<SavedMovie> add(String uid, SavedMovie entry);
@@ -65,7 +70,11 @@ class FirestoreWatchlistRepository implements WatchlistRepository {
   ) async {
     final document = _watchlist(uid).doc(movieId.toString());
     await document.update({field: value});
-    return _decodeExisting(await document.get(_server));
+    try {
+      return _decodeExisting(await document.get(_server));
+    } on FirebaseException {
+      throw const SavedWithoutRefresh();
+    }
   }
 
   @override
