@@ -5,6 +5,7 @@ import '../services/movie_service.dart';
 import '../services/search_history.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'search_history_dialog.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
@@ -23,65 +24,84 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  final _input = TextEditingController();
+  final _title = TextEditingController();
   final _year = TextEditingController();
+  late SearchHistory _history = SearchHistory(widget.uid);
+  bool _historyOpen = false;
+
+  SearchEntry? _submitted;
   List<Movie> _results = const [];
-  String? _query;
   String? _failure;
-  bool _blank = false;
-  String _searchedYear = '';
+  bool _titleMissing = false;
   bool _invalidYear = false;
   bool _loading = false;
   int _requestId = 0;
-  late final _history = SearchHistory(widget.uid);
+
+  SearchEntry get _input => SearchEntry(_title.text.trim(), _year.text.trim());
+
+  @override
+  void didUpdateWidget(SearchScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid) {
+      _history = SearchHistory(widget.uid);
+      _historyOpen = false;
+      _title.clear();
+      _year.clear();
+      _titleMissing = false;
+      _invalidYear = false;
+      _clearResults();
+    } else if (oldWidget.service != widget.service) {
+      _clearResults();
+    }
+  }
 
   @override
   void dispose() {
-    _input.dispose();
+    _title.dispose();
     _year.dispose();
     super.dispose();
   }
 
-  void _editQuery(String _) {
-    final title = _input.text.trim();
-    final year = _year.text.trim();
-    if (title == _query && year == _searchedYear) return;
+  bool _matchesSubmission(SearchEntry entry) =>
+      entry.title == _submitted?.title && entry.year == _submitted?.year;
 
-    // Ignore late responses when either field changes.
+  void _clearResults() {
+    // Late responses belong to the fields and account that submitted them.
+    _requestId++;
+    _submitted = null;
+    _results = const [];
+    _failure = null;
+    _loading = false;
+  }
+
+  void _onInputChanged(String _) {
+    final entry = _input;
+    if (_matchesSubmission(entry)) return;
     setState(() {
-      _requestId++;
-      _query = null;
-      _results = const [];
-      _failure = null;
-      _loading = false;
-      if (title.isNotEmpty) _blank = false;
+      _clearResults();
+      if (entry.title.isNotEmpty) _titleMissing = false;
       _invalidYear = false;
     });
   }
 
   Future<void> _search() async {
-    final query = _input.text.trim();
-    final yearText = _year.text.trim();
-    final year = int.tryParse(yearText, radix: 10);
-    if (_loading && query == _query && yearText == _searchedYear) return;
+    final entry = _input;
+    if (_loading && _matchesSubmission(entry)) return;
 
-    final request = ++_requestId;
     setState(() {
-      _blank = query.isEmpty;
-      _invalidYear =
-          yearText.isNotEmpty &&
-          (yearText.length != 4 || year == null || year < 1888 || year > 2100);
-      _loading = !_blank && !_invalidYear;
-      _query = _loading ? query : null;
-      _searchedYear = yearText;
-      _failure = null;
-      _results = const [];
+      _clearResults();
+      _titleMissing = entry.title.isEmpty;
+      _invalidYear = !entry.hasValidYear;
+      _loading = !_titleMissing && !_invalidYear;
+      _submitted = _loading ? entry : null;
     });
     FocusScope.of(context).unfocus();
     if (!_loading) return;
 
+    final request = _requestId;
+    final service = widget.service;
     try {
-      await _history.remember(SearchEntry(query, yearText));
+      await _history.remember(entry);
     } catch (_) {
       if (mounted && request == _requestId) {
         showFeedback(context, 'Could not save search history.');
@@ -90,7 +110,10 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!_isCurrent(request)) return;
 
     try {
-      final results = await widget.service.search(query, year: year);
+      final results = await service.search(
+        entry.title,
+        year: entry.releaseYear,
+      );
       if (!_isCurrent(request)) return;
       setState(() {
         _results = results;
@@ -104,65 +127,52 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _openHistory() async {
-    List<SearchEntry> entries;
-    try {
-      entries = await _history.load();
-    } catch (_) {
-      if (mounted) showFeedback(context, 'Could not load search history.');
+    if (_historyOpen) return;
+    final history = _history;
+    _historyOpen = true;
+    final choice = await _pickHistory(history);
+    if (!_isCurrentHistory(history) || choice == null) return;
+
+    final entry = choice.entry;
+    if (entry == null) {
+      await _clearHistory(history);
       return;
     }
-    if (!mounted) return;
-    var clearRequested = false;
-    final entry = await showDialog<SearchEntry>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Recent searches'),
-        content: entries.isEmpty
-            ? const Text('No recent searches yet.')
-            : SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final entry in entries)
-                      ListTile(
-                        leading: const Icon(Icons.history),
-                        title: Text(entry.label),
-                        onTap: () => Navigator.pop(context, entry),
-                      ),
-                  ],
-                ),
-              ),
-        actions: [
-          if (entries.isNotEmpty)
-            TextButton(
-              onPressed: () {
-                clearRequested = true;
-                Navigator.pop(context);
-              },
-              child: const Text('Clear history'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted) return;
-    if (clearRequested) {
-      try {
-        await _history.clear();
-        if (mounted) showFeedback(context, 'Search history cleared.');
-      } catch (_) {
-        if (mounted) showFeedback(context, 'Could not clear search history.');
-      }
-      return;
-    }
-    if (entry == null) return;
-    _input.text = entry.title;
+    _title.text = entry.title;
     _year.text = entry.year;
-    _editQuery(entry.title);
+    _onInputChanged(entry.title);
     await _search();
+  }
+
+  Future<SearchHistoryChoice?> _pickHistory(SearchHistory history) async {
+    try {
+      final entries = await history.load();
+      if (!mounted || !identical(history, _history)) return null;
+      return await showDialog<SearchHistoryChoice>(
+        context: context,
+        builder: (_) => SearchHistoryDialog(entries: entries),
+      );
+    } catch (_) {
+      if (mounted && identical(history, _history)) {
+        showFeedback(context, 'Could not load search history.');
+      }
+      return null;
+    } finally {
+      if (_isCurrentHistory(history)) _historyOpen = false;
+    }
+  }
+
+  Future<void> _clearHistory(SearchHistory history) async {
+    try {
+      await history.clear();
+      if (mounted && identical(history, _history)) {
+        showFeedback(context, 'Search history cleared.');
+      }
+    } catch (_) {
+      if (mounted && identical(history, _history)) {
+        showFeedback(context, 'Could not clear search history.');
+      }
+    }
   }
 
   void _showFailure(int request, String message) {
@@ -175,10 +185,11 @@ class _SearchScreenState extends State<SearchScreen> {
 
   bool _isCurrent(int request) => mounted && request == _requestId;
 
+  bool _isCurrentHistory(SearchHistory history) =>
+      mounted && identical(history, _history);
+
   @override
   Widget build(BuildContext context) {
-    final query = _query;
-    final failure = _failure;
     return ScreenBody(
       children: [
         Text(
@@ -187,7 +198,7 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
         const SizedBox(height: 16),
         TextField(
-          controller: _input,
+          controller: _title,
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
             labelText: 'Movie title',
@@ -197,9 +208,9 @@ class _SearchScreenState extends State<SearchScreen> {
               icon: const Icon(Icons.history),
               onPressed: _openHistory,
             ),
-            errorText: _blank ? 'Enter a movie title.' : null,
+            errorText: _titleMissing ? 'Enter a movie title.' : null,
           ),
-          onChanged: _editQuery,
+          onChanged: _onInputChanged,
           onSubmitted: (_) => _search(),
         ),
         const SizedBox(height: gap),
@@ -213,52 +224,70 @@ class _SearchScreenState extends State<SearchScreen> {
             prefixIcon: const Icon(Icons.calendar_today),
             errorText: _invalidYear ? 'Enter a year from 1888 to 2100' : null,
           ),
-          onChanged: _editQuery,
+          onChanged: _onInputChanged,
           onSubmitted: (_) => _search(),
         ),
         const SizedBox(height: gap),
         FilledButton(onPressed: _search, child: const Text('Search')),
         const SizedBox(height: 20),
-        if (query == null) ...[
-          if (!_blank && _input.text.trim().isEmpty)
-            const Text('Enter a movie title.', style: TextStyle(color: muted)),
-        ] else if (_loading)
-          const Center(
-            child: CircularProgressIndicator(
-              semanticsLabel: 'Searching for movies',
-            ),
-          )
-        else if (failure != null)
-          EmptyCard(
-            icon: Icons.error_outline,
-            title: 'Search unavailable',
-            message: failure,
-            action: TextButton(onPressed: _search, child: const Text('Retry')),
-          )
-        else if (_results.isEmpty)
-          EmptyCard(
-            icon: Icons.search_off,
-            title: 'No movies found',
-            message: _searchedYear.isEmpty
-                ? 'Try a different movie title.'
-                : 'Try another year or clear the year field.',
-          )
-        else ...[
-          Text(
-            _searchedYear.isEmpty
-                ? 'Results for “$query”'
-                : 'Results for “$query” ($_searchedYear)',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: gap),
-          for (final movie in _results) ...[
-            Card(
-              child: MovieRow(movie: movie, onOpen: () => widget.onOpen(movie)),
-            ),
-            const SizedBox(height: gap),
-          ],
-        ],
+        ..._buildResults(context),
       ],
     );
+  }
+
+  List<Widget> _buildResults(BuildContext context) {
+    final submitted = _submitted;
+    if (submitted == null) {
+      return [
+        if (!_titleMissing && _input.title.isEmpty)
+          const Text('Enter a movie title.', style: TextStyle(color: muted)),
+      ];
+    }
+    if (_loading) {
+      return const [
+        Center(
+          child: CircularProgressIndicator(
+            semanticsLabel: 'Searching for movies',
+          ),
+        ),
+      ];
+    }
+    final failure = _failure;
+    if (failure != null) {
+      return [
+        EmptyCard(
+          icon: Icons.error_outline,
+          title: 'Search unavailable',
+          message: failure,
+          action: TextButton(onPressed: _search, child: const Text('Retry')),
+        ),
+      ];
+    }
+    if (_results.isEmpty) {
+      return [
+        EmptyCard(
+          icon: Icons.search_off,
+          title: 'No movies found',
+          message: submitted.year.isEmpty
+              ? 'Try a different movie title.'
+              : 'Try another year or clear the year field.',
+        ),
+      ];
+    }
+    return [
+      Text(
+        submitted.year.isEmpty
+            ? 'Results for “${submitted.title}”'
+            : 'Results for “${submitted.title}” (${submitted.year})',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      const SizedBox(height: gap),
+      for (final movie in _results) ...[
+        Card(
+          child: MovieRow(movie: movie, onOpen: () => widget.onOpen(movie)),
+        ),
+        const SizedBox(height: gap),
+      ],
+    ];
   }
 }
