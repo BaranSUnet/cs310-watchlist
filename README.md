@@ -1,4 +1,4 @@
-<img align="right" alt="" width="80" src="https://raw.githubusercontent.com/BaranSUnet/cs310-watchlist/c9687b8e309a261f7fec47b39575856549c351e3/assets/images/watchlist-mark.png">
+<img align="right" alt="" width="80" src="https://raw.githubusercontent.com/BaranSUnet/cs310-watchlist/45d04934c262bf71c11bd1646e573043e97ae2fd/assets/images/watchlist-mark.png">
 
 # Watchlist
 
@@ -8,7 +8,7 @@ Swipe right to save a movie or left to skip it. Search by title and year, mark m
 
 **[Step 3 Flutter source](https://github.com/BaranSUnet/cs310-watchlist/tree/adar-search-review)** · [Setup guide](https://github.com/BaranSUnet/cs310-watchlist/blob/adar-search-review/README.md) · [Tests](https://github.com/BaranSUnet/cs310-watchlist/tree/adar-search-review/test)
 
-This page is the project guide. The runnable app is on `adar-search-review`. The instructions below use the [reviewed source at `c9687b8`](https://github.com/BaranSUnet/cs310-watchlist/tree/c9687b8e309a261f7fec47b39575856549c351e3).
+This page is the project guide. The runnable app is on `adar-search-review`. The instructions below use the [reviewed source at `45d0493`](https://github.com/BaranSUnet/cs310-watchlist/tree/45d04934c262bf71c11bd1646e573043e97ae2fd).
 
 ## Run the mobile app
 
@@ -17,7 +17,7 @@ Use Flutter **3.47.9** and Dart **3.13.7** with an Android emulator or iOS Simul
 ```sh
 git clone --branch adar-search-review https://github.com/BaranSUnet/cs310-watchlist.git
 cd cs310-watchlist
-git switch --detach c9687b8
+git switch --detach 45d0493
 flutter pub get
 ```
 
