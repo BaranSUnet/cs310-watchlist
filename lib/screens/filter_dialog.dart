@@ -32,7 +32,7 @@ class _FilterDialogState extends State<FilterDialog> {
       context,
       MovieFilters(
         genre: _genre,
-        year: int.tryParse(_year.text.trim()),
+        year: int.tryParse(_year.text.trim(), radix: 10),
         score: _score,
       ),
     );
@@ -71,8 +71,11 @@ class _FilterDialogState extends State<FilterDialog> {
             validator: (value) {
               final text = value?.trim() ?? '';
               if (text.isEmpty) return null;
-              final year = int.tryParse(text);
-              return year == null || year < 1888 || year > 2100
+              final year = int.tryParse(text, radix: 10);
+              return text.length != 4 ||
+                      year == null ||
+                      year < 1888 ||
+                      year > 2100
                   ? 'Enter a year from 1888 to 2100'
                   : null;
             },
