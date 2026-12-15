@@ -34,25 +34,30 @@ class CatalogueState extends ChangeNotifier {
 
   Future<void> load() async {
     final request = _startRequest();
-    if (!_restoredFilters) {
-      try {
-        await _pendingFilterSaves[_filterPreference];
-        final prefs = await SharedPreferences.getInstance();
-        final stored = prefs.getString(_filterPreference);
-        if (!_isCurrent(request)) return;
-        if (stored != null) {
-          final json = jsonDecode(stored);
-          if (json is Map<String, dynamic>) {
-            _filters = MovieFilters.fromJson(json);
-          }
+    if (!_restoredFilters) await _restoreFilters(request);
+    if (_isCurrent(request)) await _fetch(request, _filters);
+  }
+
+  Future<void> _restoreFilters(int request) async {
+    try {
+      await _pendingFilterSaves[_filterPreference];
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getString(_filterPreference);
+      if (!_isCurrent(request)) return;
+      if (stored != null) {
+        final json = jsonDecode(stored);
+        if (json is! Map<String, dynamic>) {
+          throw const FormatException('Expected saved Discover filters.');
         }
-      } catch (_) {
-        if (!_isCurrent(request)) return;
-        _settingsWarning = 'Could not restore Discover filters.';
+        _filters = MovieFilters.fromJson(json);
       }
       _restoredFilters = true;
+      _settingsWarning = null;
+    } catch (_) {
+      if (_isCurrent(request)) {
+        _settingsWarning = 'Could not restore Discover filters.';
+      }
     }
-    await _fetch(request, _filters);
   }
 
   Future<void> apply(MovieFilters filters) async {
