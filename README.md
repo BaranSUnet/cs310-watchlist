@@ -1,27 +1,33 @@
-<img align="right" alt="" width="80" src="https://raw.githubusercontent.com/BaranSUnet/cs310-watchlist/45d04934c262bf71c11bd1646e573043e97ae2fd/assets/images/watchlist-mark.png">
+<p align="center"><img src="assets/images/watchlist-mark.png" width="80" alt=""></p>
+<h1 align="center">Watchlist</h1>
+<p align="center">Find a movie, save it for later and rate it when you’ve watched it.</p>
+<p align="center"><a href="#run-the-app">Run the app</a> · <a href="lib/">Flutter source</a> · <a href="#checks">Tests</a> · <a href="#earlier-milestones">Earlier milestones</a></p>
 
-# Watchlist
+**CS310 Mobile Application Development · Group 15**<br>
+Baran Aksoy · Adar Doğru · Ozan Barış Turgut
 
-**CS310 · Mobile Application Development · Group 15**
+## Try it
 
-Swipe right to save a movie or left to skip it. Search by title and year, mark movies as watched, and give them a personal rating from one to five stars.
+| Screen | What to try |
+| --- | --- |
+| **Discover** | Pick a genre, an earliest release year and a minimum TMDB score. Shuffle the matches. Swipe right to save or left to skip, or tap the matching button. |
+| **Search** | Search for *Interstellar* with the exact year **2014**. Open the result to read the overview. Leave the year blank to search across years. |
+| **Watchlist** | Mark a saved movie as watched and give it four stars. Remove it, then tap **Undo** to bring back the movie and its rating. Use **Refresh** to see changes from another session. |
 
-**[Step 3 Flutter source](https://github.com/BaranSUnet/cs310-watchlist/tree/adar-search-review)** · [Setup guide](https://github.com/BaranSUnet/cs310-watchlist/blob/adar-search-review/README.md) · [Tests](https://github.com/BaranSUnet/cs310-watchlist/tree/adar-search-review/test)
+TMDB scores are out of ten. Your own ratings are out of five and belong to your account.
 
-This page is the project guide. The runnable app is on `adar-search-review`. The instructions below use the [reviewed source at `45d0493`](https://github.com/BaranSUnet/cs310-watchlist/tree/45d04934c262bf71c11bd1646e573043e97ae2fd).
+## Run the app
 
-## Run the mobile app
-
-Use Flutter **3.47.9** and Dart **3.13.7** with an Android emulator or iOS Simulator. For iOS, use Xcode on macOS.
+The current mobile app is on `main`. Use Flutter **3.47.9** with Dart **3.13.7**. Start an Android emulator or an iOS Simulator. For iOS, use Xcode on macOS.
 
 ```sh
-git clone --branch adar-search-review https://github.com/BaranSUnet/cs310-watchlist.git
+git clone --branch main https://github.com/BaranSUnet/cs310-watchlist.git
 cd cs310-watchlist
-git switch --detach 45d0493
 flutter pub get
+flutter devices
 ```
 
-Sign in to TMDB and copy your [API Read Access Token](https://developer.themoviedb.org/docs/authentication-application) from account settings. Create `.watchlist-config.json` beside `pubspec.yaml` and replace the placeholder below. Keep this file private.
+Copy your **API Read Access Token** from [TMDB settings](https://www.themoviedb.org/settings/api). Create `.watchlist-config.json` beside `pubspec.yaml` and replace the placeholder.
 
 ```json
 {
@@ -29,31 +35,58 @@ Sign in to TMDB and copy your [API Read Access Token](https://developer.themovie
 }
 ```
 
-Start an emulator or simulator, then run the app. If Flutter lists multiple devices, select the mobile device.
+Replace `DEVICE_ID` with the mobile device ID from `flutter devices`.
 
 ```sh
-flutter run --dart-define-from-file=.watchlist-config.json
+flutter run -d DEVICE_ID --dart-define-from-file=.watchlist-config.json
 ```
 
-Firebase client settings are included. Sign up in the app or log in with a test account. Without the TMDB token, you can check authentication, but movie requests will fail.
+Sign up with a test account or sign in. Firebase client settings are included. Without the TMDB token you can still try authentication, but movie requests will fail.
 
-## Try it
+Keep the configuration file, account passwords and admin keys private. The compiled app can contain the supplied token. Use a development token for local testing.
 
-| Screen | What to try |
+## How it works
+
+| Component | Responsibility |
 | --- | --- |
-| Discover | Filter by genre, earliest release year and minimum TMDB score. Shuffle the matches, then swipe right or tap Save. |
-| Search | Enter a title and an optional exact year. Reopen a recent search or clear this account’s search history. Each account keeps up to five entries on this device. |
-| Watchlist | Mark a film as watched, set a rating, then remove it and tap Undo. Saving the same film twice keeps one entry. |
+| [Movie service](lib/services/movie_service.dart) and [models](lib/models/) | Fetch Discover results, title matches and movie details from TMDB. |
+| [Authentication](lib/services/auth_service.dart) | Firebase Authentication identifies the signed-in user. Remember email stores only the email address on the device. |
+| [Screens](lib/screens/) and [state](lib/state/) | Provider keeps the screens in sync. Each account has its own Discover filters and up to five recent searches on the device. |
+| [Watchlist repository](lib/services/watchlist_repository.dart) | Cloud Firestore stores movies, watched status and ratings at `users/{uid}/watchlist/{movieId}`. Saving a movie twice keeps one entry. |
 
-[TMDB](https://github.com/BaranSUnet/cs310-watchlist/blob/adar-search-review/lib/services/movie_service.dart) supplies movie details and scores out of ten. [Firebase Authentication](https://github.com/BaranSUnet/cs310-watchlist/blob/adar-search-review/lib/services/auth_service.dart) identifies the viewer. [Cloud Firestore](https://github.com/BaranSUnet/cs310-watchlist/blob/adar-search-review/lib/services/watchlist_repository.dart) stores each viewer’s watchlist and personal ratings. [Provider](https://github.com/BaranSUnet/cs310-watchlist/tree/adar-search-review/lib/state) keeps the screens in sync.
+<details>
+<summary>Using a separate Firebase project</summary>
 
-Run `flutter analyze` and `flutter test` from the app directory to check the code and run the unit and widget tests.
+Register Android as `edu.sabanci.cs310.cs310_watchlist` and iOS as `edu.sabanci.cs310.cs310Watchlist`. Update the [Firebase client settings](lib/firebase_config.dart), enable Email/Password authentication, create the default Cloud Firestore database and publish the [Firestore rules](firestore.rules). These rules limit each watchlist to its owner. Older SQLite entries do not transfer automatically.
+
+</details>
+
+## Checks
+
+```sh
+flutter analyze
+flutter test
+flutter test -d DEVICE_ID integration_test/screen_preview_test.dart
+```
+
+The [unit and widget tests](test/) run locally. The [screen walkthrough](integration_test/screen_preview_test.dart) uses simulated movie, account and storage data on a device.
+
+<details>
+<summary>Optional live Firebase authentication check</summary>
+
+Use a dedicated simulator or emulator. This [test](integration_test/firebase_auth_test.dart) signs out the existing session, creates a temporary account and checks sign-up, logout and sign-in.
+
+```sh
+flutter test -d DEVICE_ID --dart-define=STEP3_LIVE_AUTH_TEST=true integration_test/firebase_auth_test.dart
+```
+
+</details>
 
 ## Earlier milestones
 
-- [Step 2.2 browser demo](https://baransunet.github.io/cs310-watchlist/) · [Preview instructions](https://github.com/BaranSUnet/cs310-watchlist/tree/step-2.2-review). This version uses sample movies and session-only saves.
-- [Original scope, wireframe link and group responsibilities](https://github.com/BaranSUnet/cs310-watchlist/blob/cf84bfbf3e55b333140d95b0215078fef13e4bf1/README.md)
+- [Step 2.2 browser demo](https://baransunet.github.io/cs310-watchlist/) · [Preview source](https://github.com/BaranSUnet/cs310-watchlist/tree/step-2.2-review). This earlier version uses sample movies and session-only saves.
+- [Original scope, wireframes and group responsibilities](https://github.com/BaranSUnet/cs310-watchlist/blob/cf84bfbf3e55b333140d95b0215078fef13e4bf1/README.md)
 
-**Group 15** · Baran Aksoy · Adar Doğru · Ozan Barış Turgut
+---
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
