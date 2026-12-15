@@ -51,3 +51,6 @@ app.*.map.json
 **/key.properties
 **/local.properties
 secrets/
+
+/.tmdb-token
+/.watchlist-config.json
