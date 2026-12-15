@@ -4,111 +4,126 @@ import '../models/movie.dart';
 import '../models/saved_movie.dart';
 import '../services/watchlist_repository.dart';
 
+enum _WatchlistPhase { initial, loading, ready, saving, failed, disposed }
+
 class WatchlistState extends ChangeNotifier {
   WatchlistState(this._repository, this._uid);
 
   final WatchlistRepository _repository;
   final String _uid;
-  List<SavedMovie> _entries = [];
-  bool _disposed = false;
-  bool _loadInProgress = false;
-  bool loading = true;
-  bool saving = false;
-  String? error;
+  final List<SavedMovie> _entries = [];
+  _WatchlistPhase _phase = _WatchlistPhase.initial;
 
   List<SavedMovie> get entries => List.unmodifiable(_entries);
-  bool get canWrite => !_disposed && !loading && !saving && error == null;
-  bool contains(int movieId) =>
-      _entries.any((entry) => entry.movie.id == movieId);
+  bool get loading =>
+      _phase == _WatchlistPhase.initial || _phase == _WatchlistPhase.loading;
+  bool get saving => _phase == _WatchlistPhase.saving;
+  bool get canWrite => _phase == _WatchlistPhase.ready;
+  String? get error => _phase == _WatchlistPhase.failed
+      ? 'Could not load your watchlist.'
+      : null;
+
+  bool contains(int movieId) => _indexOf(movieId) != -1;
+
+  int _indexOf(int movieId) =>
+      _entries.indexWhere((entry) => entry.movie.id == movieId);
 
   Future<void> load() async {
-    if (_disposed || _loadInProgress || saving) return;
-    _loadInProgress = true;
-    loading = true;
-    error = null;
-    _notify();
+    if (_phase == _WatchlistPhase.loading ||
+        saving ||
+        _phase == _WatchlistPhase.disposed) {
+      return;
+    }
+
+    _changePhase(_WatchlistPhase.loading);
     try {
-      _entries = await _repository.load(_uid);
+      final loaded = await _repository.load(_uid);
+      if (_phase == _WatchlistPhase.disposed) return;
+      _entries
+        ..clear()
+        ..addAll(loaded);
+      _changePhase(_WatchlistPhase.ready);
     } catch (_) {
-      error = 'Could not load your watchlist.';
-    } finally {
-      loading = false;
-      _loadInProgress = false;
-      _notify();
+      _changePhase(_WatchlistPhase.failed);
     }
   }
 
-  Future<bool> add(Movie movie) => _insert(SavedMovie(movie));
+  Future<bool> add(Movie movie) => restore(SavedMovie(movie));
 
-  Future<bool> restore(SavedMovie entry) => _insert(entry);
-
-  Future<bool> _insert(SavedMovie entry) async {
-    if (_disposed) return false;
+  Future<bool> restore(SavedMovie entry) async {
+    if (_phase == _WatchlistPhase.disposed) return false;
     if (contains(entry.movie.id)) return true;
-    return _write(() async {
-      final stored = await _repository.add(_uid, entry);
-      _entries.insert(0, stored);
-    });
+    return _write(
+      () => _repository.add(_uid, entry),
+      (stored) => _entries.insert(0, stored),
+    );
   }
 
-  Future<bool> setWatched(SavedMovie entry, bool watched) => _update(
-    entry.movie.id,
-    (movieId) => _repository.updateWatched(_uid, movieId, watched),
-  );
+  Future<bool> setWatched(SavedMovie entry, bool watched) {
+    final movieId = entry.movie.id;
+    return _update(
+      movieId,
+      () => _repository.updateWatched(_uid, movieId, watched),
+    );
+  }
 
-  Future<bool> setRating(SavedMovie entry, int? rating) => _update(
-    entry.movie.id,
-    (movieId) => _repository.updateRating(_uid, movieId, rating),
-  );
+  Future<bool> setRating(SavedMovie entry, int? rating) {
+    final movieId = entry.movie.id;
+    return _update(
+      movieId,
+      () => _repository.updateRating(_uid, movieId, rating),
+    );
+  }
 
-  Future<bool> _update(int movieId, Future<SavedMovie> Function(int) update) {
-    final index = _entries.indexWhere((item) => item.movie.id == movieId);
+  Future<bool> _update(int movieId, Future<SavedMovie> Function() request) {
+    final index = _indexOf(movieId);
     if (index == -1) return Future.value(false);
-    return _write(() async {
-      _entries[index] = await update(movieId);
-    });
+    return _write(request, (stored) => _entries[index] = stored);
   }
 
-  Future<bool> remove(int movieId) => _write(() async {
-    await _remove(movieId);
-  });
+  Future<bool> remove(int movieId) => _delete(movieId);
 
   Future<SavedMovie?> removeForUndo(int movieId) async {
-    SavedMovie? deleted;
-    final removed = await _write(() async {
-      deleted = await _remove(movieId);
+    SavedMovie? removed;
+    await _delete(movieId, onRemoved: (stored) => removed = stored);
+    return removed;
+  }
+
+  Future<bool> _delete(int movieId, {ValueChanged<SavedMovie?>? onRemoved}) {
+    return _write(() => _repository.remove(_uid, movieId), (stored) {
+      _entries.removeWhere((entry) => entry.movie.id == movieId);
+      onRemoved?.call(stored);
     });
-    return removed ? deleted : null;
   }
 
-  Future<SavedMovie?> _remove(int movieId) async {
-    final deleted = await _repository.remove(_uid, movieId);
-    _entries.removeWhere((entry) => entry.movie.id == movieId);
-    return deleted;
-  }
-
-  Future<bool> _write(Future<void> Function() action) async {
+  Future<bool> _write<T>(
+    Future<T> Function() request,
+    void Function(T) apply,
+  ) async {
     if (!canWrite) return false;
-    saving = true;
-    _notify();
+    _changePhase(_WatchlistPhase.saving);
     try {
-      await action();
+      final stored = await request();
+      // A request from an old session can finish after its Provider is disposed.
+      if (_phase == _WatchlistPhase.disposed) return false;
+      apply(stored);
       return true;
     } catch (_) {
       return false;
     } finally {
-      saving = false;
-      _notify();
+      _changePhase(_WatchlistPhase.ready);
     }
   }
 
-  void _notify() {
-    if (!_disposed) notifyListeners();
+  void _changePhase(_WatchlistPhase phase) {
+    if (_phase == _WatchlistPhase.disposed) return;
+    _phase = phase;
+    notifyListeners();
   }
 
   @override
   void dispose() {
-    _disposed = true;
+    _phase = _WatchlistPhase.disposed;
     super.dispose();
   }
 }
