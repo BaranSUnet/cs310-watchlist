@@ -54,3 +54,9 @@ secrets/
 
 /.tmdb-token
 /.watchlist-config.json
+
+# Private device configuration
+GoogleService-Info.plist
+google-services.json
+*.p8
+*.p12
