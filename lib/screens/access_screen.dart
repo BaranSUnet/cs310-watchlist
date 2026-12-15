@@ -112,7 +112,9 @@ class _AccessScreenState extends State<AccessScreen> {
   }
 
   void _toggleAccountMode() {
-    if (_demoFilled) _email.clear();
+    final email = _demoFilled ? '' : _email.text;
+    _form.currentState!.reset();
+    _email.text = email;
     _password.clear();
     setState(() {
       _demoFilled = false;
@@ -224,7 +226,14 @@ class _AccessScreenState extends State<AccessScreen> {
                   controlAffinity: ListTileControlAffinity.leading,
                   title: const Text('Remember email'),
                   value: _rememberEmail,
-                  onChanged: _submitting ? null : _setRememberEmail,
+                  subtitle: _demoFilled
+                      ? const Text(
+                          'Demo sign-in keeps your saved email unchanged.',
+                        )
+                      : null,
+                  onChanged: _submitting || _demoFilled
+                      ? null
+                      : _setRememberEmail,
                 ),
                 const SizedBox(height: gap),
                 if (_submitting) const LinearProgressIndicator(),

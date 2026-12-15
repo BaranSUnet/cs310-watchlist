@@ -13,6 +13,7 @@ void main() {
   final signUpLink = find.text('New here? Sign up');
   final loginButton = find.text('Log in');
   final fields = find.byType(EditableText);
+  final remember = find.widgetWithText(CheckboxListTile, 'Remember email');
 
   Future<void> launch(WidgetTester tester, DemoAuthService auth) async {
     await tester.pumpWidget(
@@ -44,46 +45,62 @@ void main() {
     expect(shortcut, findsNothing);
   });
 
-  testWidgets('demo login masks its password and preserves remembered email', (
-    tester,
-  ) async {
-    const previousEmail = 'previous@example.com';
-    SharedPreferences.setMockInitialValues({'rememberEmail': previousEmail});
-    final auth = DemoAuthService();
-    await auth.signUp(demoEmail, demoPassword);
-    await auth.logout();
-    await launch(tester, auth);
+  for (final initiallyRemembered in [true, false]) {
+    testWidgets('demo login preserves Remember email ($initiallyRemembered)', (
+      tester,
+    ) async {
+      final previousEmail = initiallyRemembered ? 'previous@example.com' : null;
+      SharedPreferences.setMockInitialValues({'rememberEmail': ?previousEmail});
+      final auth = DemoAuthService();
+      await auth.signUp(demoEmail, demoPassword);
+      await auth.logout();
+      await launch(tester, auth);
+      final prefs = await SharedPreferences.getInstance();
 
-    expect(
-      tester.widget<EditableText>(fields.first).controller.text,
-      previousEmail,
-    );
-    await tap(tester, find.byTooltip('Show password'));
-    await tap(tester, shortcut);
+      expect(
+        tester.widget<EditableText>(fields.first).controller.text,
+        previousEmail ?? '',
+      );
+      final originalPreference = tester.widget<CheckboxListTile>(remember);
+      expect(originalPreference.value, initiallyRemembered);
+      expect(originalPreference.onChanged, isNotNull);
+      await tap(tester, find.byTooltip('Show password'));
+      await tap(tester, shortcut);
 
-    expect(
-      tester.widget<EditableText>(fields.first).controller.text == demoEmail,
-      isTrue,
-    );
-    final password = tester.widget<EditableText>(fields.last);
-    expect(password.controller.text == demoPassword, isTrue);
-    expect(password.obscureText, isTrue);
-    expect(loginButton, findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+      expect(
+        tester.widget<EditableText>(fields.first).controller.text == demoEmail,
+        isTrue,
+      );
+      final password = tester.widget<EditableText>(fields.last);
+      expect(password.controller.text == demoPassword, isTrue);
+      expect(password.obscureText, isTrue);
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(tester.widget<CheckboxListTile>(remember).onChanged, isNull);
+      await tap(tester, remember);
+      expect(
+        tester.widget<CheckboxListTile>(remember).value,
+        initiallyRemembered,
+      );
+      expect(prefs.getString('rememberEmail'), previousEmail);
 
-    await tap(tester, loginButton);
-    expect(find.byType(NavigationBar), findsOneWidget);
-    await tap(tester, find.byTooltip('Log out'));
+      await tap(tester, loginButton);
+      expect(find.byType(NavigationBar), findsOneWidget);
+      await tap(tester, find.byTooltip('Log out'));
 
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getKeys(), {'rememberEmail'});
-    expect(prefs.getString('rememberEmail'), previousEmail);
-    expect(
-      tester.widget<EditableText>(fields.first).controller.text,
-      previousEmail,
-    );
-    expect(tester.widget<EditableText>(fields.last).controller.text, isEmpty);
-  }, skip: !configured);
+      expect(prefs.getKeys(), {if (initiallyRemembered) 'rememberEmail'});
+      expect(prefs.getString('rememberEmail'), previousEmail);
+      expect(
+        tester.widget<EditableText>(fields.first).controller.text,
+        previousEmail ?? '',
+      );
+      expect(tester.widget<EditableText>(fields.last).controller.text, isEmpty);
+      expect(
+        tester.widget<CheckboxListTile>(remember).value,
+        initiallyRemembered,
+      );
+      expect(tester.widget<CheckboxListTile>(remember).onChanged, isNotNull);
+    }, skip: !configured);
+  }
 
   testWidgets('editing the demo email clears and remasks the password', (
     tester,
@@ -102,6 +119,7 @@ void main() {
     final password = tester.widget<EditableText>(fields.last);
     expect(password.controller.text, isEmpty);
     expect(password.obscureText, isTrue);
+    expect(tester.widget<CheckboxListTile>(remember).onChanged, isNotNull);
     await tap(tester, loginButton);
     expect(find.text('Password is required'), findsOneWidget);
   }, skip: !configured);
@@ -109,7 +127,8 @@ void main() {
   testWidgets('switching to sign-up clears both autofilled values', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    const previousEmail = 'previous@example.com';
+    SharedPreferences.setMockInitialValues({'rememberEmail': previousEmail});
     await launch(tester, DemoAuthService());
 
     await tap(tester, shortcut);
@@ -118,5 +137,10 @@ void main() {
     expect(shortcut, findsNothing);
     expect(tester.widget<EditableText>(fields.first).controller.text, isEmpty);
     expect(tester.widget<EditableText>(fields.last).controller.text, isEmpty);
+    final preference = tester.widget<CheckboxListTile>(remember);
+    expect(preference.value, isTrue);
+    expect(preference.onChanged, isNotNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('rememberEmail'), previousEmail);
   }, skip: !configured);
 }

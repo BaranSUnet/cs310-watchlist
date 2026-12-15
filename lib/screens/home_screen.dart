@@ -44,6 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openCredits() => showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,
       title: const Text('Credits'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
